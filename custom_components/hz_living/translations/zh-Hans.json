@@ -1,0 +1,91 @@
+{
+  "title": "杭州生活缴费",
+  "config": {
+    "step": {
+      "user": {
+        "title": "添加生活缴费",
+        "description": "添加后点配置，选择家庭用电和充电桩电表，登记杭州水务户号或接入杭州燃气。"
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "已添加生活缴费。"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "生活缴费 · 账号接入",
+        "menu_options": {
+          "power": "家庭用电 · 国家电网",
+          "charger": "充电桩 · 独立电表",
+          "water": "水费 · 杭州水务户号",
+          "gas": "燃气 · 杭州燃气账户"
+        }
+      },
+      "power": {
+        "title": "登录国家电网",
+        "description": "使用网上国网的登录手机号和密码。由本机 state_grid 社区集成验证并保存登录摘要。请在可信网络中操作，电表同步后可设置家庭和充电桩电表。",
+        "data": {
+          "phone": "网上国网手机号",
+          "password": "网上国网密码"
+        }
+      },
+      "sms": {
+        "title": "国网新设备验证",
+        "description": "请输入国网发送的短信验证码。",
+        "data": {
+          "verification_code": "6 位验证码"
+        }
+      },
+      "meter": {
+        "title": "分配国网电表",
+        "description": "按户号尾号和本月用量核对。共用家庭电表时，充电桩选「不使用国网电表」。未选用的旧表自动快照会清除，手工记录保留。选择电表会替代该项自选实体。",
+        "data": {
+          "meter": "家庭用电",
+          "charger_meter": "充电桩"
+        }
+      },
+      "gas": {
+        "title": "杭州燃气账户",
+        "description": "选择现有账户或添加新账户。此处只设置生活缴费使用的账户，原燃气集成保留。",
+        "data": {
+          "gas_id": "燃气账户"
+        }
+      },
+      "new_gas": {
+        "title": "添加杭州燃气账户",
+        "description": "将通过本机杭州燃气集成核验户号和地址，并在 HA 中添加该账户。",
+        "data": {
+          "user_number": "燃气用户编号",
+          "address": "燃气账单上的用气地址"
+        }
+      },
+      "water": {
+        "title": "杭州水务",
+        "description": "当前{status}。可在支付宝生活缴费或杭水 e 家查看户号。仅用于本机识别，不会主动查询水务平台。请在「生活缴费 → 账号接入 → 自选水电实体」选择数据源，或直接记录水费。",
+        "data": {
+          "water_number": "水费缴费户号",
+          "clear": "取消本地户号登记"
+        }
+      }
+    },
+    "error": {
+      "invalid_phone": "请填写 11 位手机号",
+      "invalid_auth": "账户信息验证失败，请核对输入",
+      "cannot_connect": "暂时无法连接服务商",
+      "invalid_water": "请输入 5 至 32 位的水费户号，可包含字母、数字和连字符",
+      "invalid_verification_code": "验证码未通过，请重新登录",
+      "rk001_rate_limit": "国网登录次数受限，请稍后再试",
+      "grid_login": "国网未能完成登录，请先在网上国网核对账户和安全验证",
+      "duplicate_meter": "两项不能选同一块电表。共表时只选家庭用电即可。"
+    },
+    "abort": {
+      "not_ready": "请等生活缴费启动完成再打开",
+      "syncing": "国网电表尚未同步。同步完成后请重新打开账号接入，分配家庭与充电桩电表。",
+      "conflict": "账本已更新，请重新打开配置",
+      "provider_busy": "已有该账户或登录流程失效，请重新打开配置",
+      "missing_provider": "请先安装对应的国家电网或杭州燃气集成",
+      "duplicate_source": "已有自选实体使用了同一电表。请先在「自选水电实体」中调整。"
+    }
+  }
+}

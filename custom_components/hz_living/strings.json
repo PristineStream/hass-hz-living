@@ -1,0 +1,91 @@
+{
+  "title": "Hangzhou Utility Bills",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add Hangzhou Utility Bills",
+        "description": "Keep a local utility ledger with a Chinese-language dashboard. You can link electricity, water and gas sources after setup."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "This ledger has already been added."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Utility accounts",
+        "menu_options": {
+          "power": "Household electricity · State Grid",
+          "charger": "EV charging · Separate meter",
+          "water": "Water account number",
+          "gas": "Hangzhou gas account"
+        }
+      },
+      "power": {
+        "title": "Sign in to State Grid",
+        "description": "The state_grid community integration handles your credentials. Only sign in on a trusted network. Assign your household and EV meters after synchronization.",
+        "data": {
+          "phone": "State Grid mobile number",
+          "password": "State Grid password"
+        }
+      },
+      "sms": {
+        "title": "Verify the new device",
+        "description": "Enter the code sent by State Grid.",
+        "data": {
+          "verification_code": "Six-digit code"
+        }
+      },
+      "meter": {
+        "title": "Assign meters",
+        "description": "Choose separate meters for household and EV usage. Leave the EV meter unassigned if both share one meter. Reassigning clears automatic readings for removed meters and replaces the selected entity bindings. Manual bills are kept.",
+        "data": {
+          "meter": "Household electricity",
+          "charger_meter": "EV charger"
+        }
+      },
+      "gas": {
+        "title": "Hangzhou gas",
+        "description": "Select an existing account or add one through Hangzhou Ranqi.",
+        "data": {
+          "gas_id": "Gas account"
+        }
+      },
+      "new_gas": {
+        "title": "Add a gas account",
+        "description": "Hangzhou Ranqi will verify your account number and address and add the account to Home Assistant.",
+        "data": {
+          "user_number": "Customer number",
+          "address": "Service address on the bill"
+        }
+      },
+      "water": {
+        "title": "Hangzhou water",
+        "description": "Local registration ({status}). To record charges, link water sensors or enter your bills manually. Registration does not query Alipay or the water company.",
+        "data": {
+          "water_number": "Water account number",
+          "clear": "Remove the local account number"
+        }
+      }
+    },
+    "error": {
+      "invalid_phone": "Enter an 11-digit mobile number",
+      "invalid_auth": "Check your account details",
+      "cannot_connect": "Could not reach the provider",
+      "invalid_water": "Enter 5 to 32 letters, digits or hyphens",
+      "invalid_verification_code": "Verification failed. Sign in again",
+      "rk001_rate_limit": "Too many sign-in attempts. Try again later",
+      "grid_login": "Sign-in failed. Check your State Grid account and verification settings",
+      "duplicate_meter": "Choose separate meters or use the household meter alone"
+    },
+    "abort": {
+      "not_ready": "Wait for the ledger to finish loading",
+      "syncing": "Open setup again after the meters finish synchronizing",
+      "conflict": "The ledger has changed. Open setup again",
+      "provider_busy": "The account already exists or the sign-in session expired",
+      "missing_provider": "Install the corresponding State Grid or Hangzhou Ranqi integration first",
+      "duplicate_source": "Another utility already uses this meter. Check the linked entities"
+    }
+  }
+}

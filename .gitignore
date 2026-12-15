@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.env*
+.DS_Store
+.qa/
+.storage/
+secrets.yaml
+configuration.yaml
+*.log*
+*.db*
+*.zip
+*.tar.gz
+dist/
+node_modules/
