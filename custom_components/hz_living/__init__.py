@@ -14,7 +14,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 
-from .accounts import describe, gas_history, grid_values
+from .accounts import describe, gas_history, grid_values, meter_entity_ids
 from .electricity import (
     GRID_KEYS,
     METER_KEYS,
@@ -138,11 +138,7 @@ class Ledger:
         for kind in GRID_KEYS:
             fields = data["bindings"].get(kind, {})
             ids = {v for key, v in fields.items() if key not in ("daily_date", "period")}
-            meter = selected.get(kind)
-            if meter in meters:
-                ids.update(meters[meter].values())
-            elif meter and data.get(METER_KEYS[kind]) == meter:
-                ids.update(data.get(GRID_KEYS[kind], {}).get("entity_ids", ()))
+            ids.update(meter_entity_ids(data, meters, kind, selected.get(kind)))
             if used.intersection(ids):
                 raise DuplicateSourceError("家庭与充电桩不能共用电表或用量、费用实体")
             used.update(ids)
@@ -198,7 +194,9 @@ class Ledger:
                     clear_snapshots(data, kind)
                     values = grid_values(self.hass, meters[meter], meter)
                     update_grid(data, values, today, kind)
-                    data[GRID_KEYS[kind]]["entity_ids"] = sorted(meters[meter].values())
+                    data[GRID_KEYS[kind]]["entity_ids"] = sorted(
+                        meter_entity_ids(data, meters, kind, meter)
+                    )
                     if not values.get("recent_30_daily_ele_list") and not values.get(
                         "daily_bill_list"
                     ):

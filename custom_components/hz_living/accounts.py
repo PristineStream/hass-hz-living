@@ -5,6 +5,7 @@ import logging
 
 from homeassistant.helpers import entity_registry as er
 
+from .electricity import GRID_KEYS, METER_KEYS
 from .ledger import gas_records
 
 POWER = "state_grid"
@@ -132,6 +133,16 @@ def grid_meters(hass):
     return meters
 
 
+def meter_entity_ids(data, meters, kind, meter):
+    """Keep the identity of cached readings when only some sensors are available."""
+    if not meter:
+        return set()
+    ids = set(meters.get(meter, {}).values())
+    if data.get(METER_KEYS[kind]) == meter:
+        ids.update(data.get(GRID_KEYS[kind], {}).get("entity_ids", ()))
+    return ids
+
+
 def current_meters(data, meters):
     choices = data.get("accounts", {})
     charger = choices.get("charger")
@@ -142,10 +153,12 @@ def current_meters(data, meters):
             home = next(iter(meters))
         # A charger sensor can predate the grid account that owns it.
         charger_fields = data["bindings"].get("charger", {})
-        identifiers = (
-            meters[home].values() if home in meters else data.get("grid", {}).get("entity_ids", ())
-        )
-        if set(identifiers).intersection(charger_fields.values()):
+        identifiers = meter_entity_ids(data, meters, "power", home)
+        if any(
+            entity in identifiers
+            for key, entity in charger_fields.items()
+            if key not in ("daily_date", "period")
+        ):
             home = None
     return {
         k: None if k in data["bindings"] else value

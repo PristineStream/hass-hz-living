@@ -63,6 +63,7 @@ async def check_meter_cache(hass, ledger):
     hass.states.async_set("sensor.grid_fee", "10")
     hass.states.async_set("sensor.grid_qty", "20")
     hass.states.async_set("sensor.grid_date", current)
+    partial = {"one": {"month_ele_num": "sensor.grid_qty"}}
     with patch.object(accounts, "grid_meters", return_value={"one": fields}):
         first = await ledger.update()
         assert first["electricity"] == 10 and ledger.data["auto_meter"] == "one"
@@ -76,6 +77,10 @@ async def check_meter_cache(hass, ledger):
         assert snap["electricity"] == 10 and "power" not in snap["active_sources"], snap[
             "electricity"
         ]
+        hass.states.async_set("sensor.grid_fee", "unavailable")
+        with patch.object(accounts, "grid_meters", return_value=partial):
+            partial_snap = await ledger.update()
+            assert partial_snap["electricity"] == 10, partial_snap["electricity"]
         # A previously explicit association must not block unrelated edits when the grid returns.
         ledger.data["accounts"]["power"] = "one"
         snap = await ledger.update()
@@ -90,6 +95,8 @@ async def check_meter_cache(hass, ledger):
         }
         snap = await ledger.update(change=unrelated)
         assert snap["subtotal"] == 11
+        with patch.object(accounts, "grid_meters", return_value=partial):
+            assert (await ledger.update())["electricity"] == 10
     offline = await ledger.update()
     assert offline["electricity"] == 10
 
