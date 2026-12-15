@@ -1,0 +1,33 @@
+name: Package release
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check version and build the manual installation archive
+        env:
+          TZ: UTC
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(jq -r .version custom_components/hz_living/manifest.json)"
+          git archive --format=zip --mtime="$(git show -s --format=%cI HEAD)" \
+            --output=hz_living.zip --prefix=custom_components/hz_living/ \
+            --add-file=LICENSE HEAD:custom_components/hz_living
+          unzip -t hz_living.zip
+          sha256sum hz_living.zip
+      - name: Attach to the matching release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" hz_living.zip --repo "$GITHUB_REPOSITORY"
