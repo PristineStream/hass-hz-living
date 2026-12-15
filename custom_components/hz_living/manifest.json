@@ -5,7 +5,7 @@
   "categories": ["energy.meters_monitoring", "energy.ev_charging", "water.meters_leak_detection"],
   "codeowners": ["@PristineStream"],
   "config_flow": true,
-  "dependencies": ["frontend", "panel_custom", "websocket_api"],
+  "dependencies": ["frontend", "http", "panel_custom", "websocket_api"],
   "documentation": "https://github.com/PristineStream/hass-hz-living#readme",
   "integration_type": "service",
   "iot_class": "local_polling",

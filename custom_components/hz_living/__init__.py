@@ -132,13 +132,17 @@ class Ledger:
         data["rev"] += 1
 
     @staticmethod
-    def check_sources(bindings, selected, meters):
+    def check_sources(data, selected, meters):
         # Dates can be shared. Measured values must belong to just one bill.
         used = set()
         for kind in GRID_KEYS:
-            fields = bindings.get(kind, {})
+            fields = data["bindings"].get(kind, {})
             ids = {v for key, v in fields.items() if key not in ("daily_date", "period")}
-            ids.update(meters.get(selected.get(kind), {}).values())
+            meter = selected.get(kind)
+            if meter in meters:
+                ids.update(meters[meter].values())
+            elif meter and data.get(METER_KEYS[kind]) == meter:
+                ids.update(data.get(GRID_KEYS[kind], {}).get("entity_ids", ()))
             if used.intersection(ids):
                 raise DuplicateSourceError("家庭与充电桩不能共用电表或用量、费用实体")
             used.update(ids)
@@ -169,8 +173,20 @@ class Ledger:
             warnings = []
             bindings = data["bindings"]
             projections = {}
-            if change or account:
-                self.check_sources(bindings, selected, meters)
+            try:
+                self.check_sources(data, selected, meters)
+            except DuplicateSourceError:
+                if (change and change["action"] == "bind" and change["kind"] in GRID_KEYS) or (
+                    account and account[0] == "meters"
+                ):
+                    raise
+                # A sensor can become identifiable only after the provider reloads.
+                # Keep the explicit binding and pause the overlapping grid projection.
+                for kind in GRID_KEYS:
+                    if selected[kind]:
+                        selected[kind] = None
+                        labels[kind] = "电表重复，已暂停"
+                warnings.append("家庭和充电桩数据源重复，请重新分配电表")
             for kind, meter in selected.items():
                 if kind in bindings:
                     continue
@@ -182,11 +198,12 @@ class Ledger:
                     clear_snapshots(data, kind)
                     values = grid_values(self.hass, meters[meter], meter)
                     update_grid(data, values, today, kind)
+                    data[GRID_KEYS[kind]]["entity_ids"] = sorted(meters[meter].values())
                     if not values.get("recent_30_daily_ele_list") and not values.get(
                         "daily_bill_list"
                     ):
                         warnings.append(name + "日用量暂未同步，显示已有记录")
-                elif saved and (meter is None or saved == meter):
+                elif saved and saved == meter:
                     warnings.append(name + "电表暂不可用，显示上次快照")
                 else:
                     continue

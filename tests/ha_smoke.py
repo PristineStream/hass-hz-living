@@ -51,6 +51,49 @@ async def check_providers(hass, ledger):
             assert "2025-02-01" not in snap["calendar"]
 
 
+async def check_meter_cache(hass, ledger):
+    from custom_components.hz_living import accounts
+
+    current = ledger.snapshot["today"]
+    fields = {
+        "esti_amt": "sensor.grid_fee",
+        "month_ele_num": "sensor.grid_qty",
+        "daily_lasted_date": "sensor.grid_date",
+    }
+    hass.states.async_set("sensor.grid_fee", "10")
+    hass.states.async_set("sensor.grid_qty", "20")
+    hass.states.async_set("sensor.grid_date", current)
+    with patch.object(accounts, "grid_meters", return_value={"one": fields}):
+        first = await ledger.update()
+        assert first["electricity"] == 10 and ledger.data["auto_meter"] == "one"
+        bind = {
+            "action": "bind",
+            "kind": "charger",
+            "total": "sensor.grid_fee",
+            "rev": first["rev"],
+        }
+        snap = await ledger.update(change=bind)
+        assert snap["electricity"] == 10 and "power" not in snap["active_sources"], snap[
+            "electricity"
+        ]
+        # A previously explicit association must not block unrelated edits when the grid returns.
+        ledger.data["accounts"]["power"] = "one"
+        snap = await ledger.update()
+        assert snap["electricity"] == 10 and "power" not in snap["active_sources"]
+        unrelated = {
+            "action": "save",
+            "month": current[:7],
+            "kind": "water",
+            "status": "due",
+            "total": 1,
+            "rev": snap["rev"],
+        }
+        snap = await ledger.update(change=unrelated)
+        assert snap["subtotal"] == 11
+    offline = await ledger.update()
+    assert offline["electricity"] == 10
+
+
 async def check(hass):
     manager = hass.config_entries
     flow = await manager.flow.async_init("hz_living", context={"source": SOURCE_USER})
@@ -95,6 +138,7 @@ async def check(hass):
         pass
     else:
         raise AssertionError("An unloaded ledger must not overwrite the new ledger")
+    await check_meter_cache(hass, after)
     assert await manager.async_unload(entry.entry_id)
     assert not frontend.async_panel_exists(hass, "hz-living")
     assert "hz_living" not in hass.data

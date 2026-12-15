@@ -136,11 +136,16 @@ def current_meters(data, meters):
     choices = data.get("accounts", {})
     charger = choices.get("charger")
     home = choices.get("power")
-    if "power" not in choices and len(meters) == 1 and not charger:
-        home = data.get("auto_meter") or next(iter(meters))
+    if "power" not in choices and not charger:
+        home = data.get("auto_meter")
+        if not home and len(meters) == 1:
+            home = next(iter(meters))
         # A charger sensor can predate the grid account that owns it.
         charger_fields = data["bindings"].get("charger", {})
-        if set(meters.get(home, {}).values()).intersection(charger_fields.values()):
+        identifiers = (
+            meters[home].values() if home in meters else data.get("grid", {}).get("entity_ids", ())
+        )
+        if set(identifiers).intersection(charger_fields.values()):
             home = None
     return {
         k: None if k in data["bindings"] else value
