@@ -2,7 +2,7 @@
 
 import re
 from calendar import monthrange
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 KINDS = ("power", "charger", "water", "gas")
@@ -161,9 +161,126 @@ def daily_source(binding, read, today):
     return d, daily_value(read(binding["daily_total"]), qty, "entity")
 
 
-def overview(store, rows, today, grid=None, charger=None):
+def water_cost(q):
+    """Hangzhou residential household tariff, including wastewater charges."""
+    return (
+        min(q, 216) * Decimal("2.90")
+        + max(0, min(q, 300) - 216) * Decimal("3.85")
+        + max(q - 300, 0) * Decimal("6.70")
+    )
+
+
+def water_cycles(statements):
+    """Consecutive statements must agree on the meter index at their boundary."""
+    previous = None
+    for period, bill in sorted(statements.items()):
+        end = bill.get("read_at")
+        start = None
+        if (end and previous and previous.get("read_at") and previous["read_at"] < end
+                and previous["current"] == bill["previous"]):
+            start = (date.fromisoformat(previous["read_at"]) + timedelta(days=1)).isoformat()
+        yield period, bill, start, end
+        previous = bill
+
+
+def water_estimates(store, statements, today):
+    """Project only measured days for this meter. Do not persist estimates."""
+    number = store.get("accounts", {}).get("water")
+    readings = store.get("water_days", {}).get(number, {}) if number else {}
+    if not readings:
+        return
+    measured = {}
+    for day, volume in sorted(readings.items()):
+        try:
+            if date.fromisoformat(day) >= today:
+                continue
+            qty = amount(volume)
+        except (TypeError, ValueError):
+            continue
+        measured[day] = qty
+
+    # Once a reading window closes, replace the measured subset with billed
+    # volume for subsequent tiers. Never add a multi-month bill to those days.
+    adjustments = {}
+    for period, bill, first, cutoff in water_cycles(statements):
+        if bill.get("qty") is None:
+            continue
+        if not cutoff:
+            cutoff = period + "-%02d" % monthrange(int(period[:4]), int(period[5:]))[1]
+        first = first or cutoff[:7] + "-01"
+        covered = sum(q for d, q in measured.items() if first <= d <= cutoff and d[:4] == cutoff[:4])
+        adjustments[cutoff] = amount(bill["qty"]) - covered
+
+    annual = {}
+    period = None
+    for day in sorted(measured.keys() | adjustments.keys()):
+        if period != day[:7]:
+            period, running, prev = day[:7], Decimal(0), Decimal(0)
+        year = day[:4]
+        start = annual.get(year, Decimal(0))
+        end = start + measured.get(day, 0)
+        if day in measured:
+            running += water_cost(end) - water_cost(start)
+            rounded = running.quantize(CENT, rounding=ROUND_HALF_UP)
+            rate = 2.90 if start < 216 else 3.85 if start < 300 else 6.70
+            yield day, {
+                "source": "estimate", "qty": float(measured[day]), "total": float(rounded - prev),
+                "water_rate": None if start < 216 < end or start < 300 < end else rate,
+            }
+            prev = rounded
+        annual[year] = max(Decimal(0), end + adjustments.get(day, 0))
+
+
+def water_checks(store, statements, estimates):
+    """Compare provider measurements, independently of manual edits or bill overlays."""
+    number = store.get("accounts", {}).get("water")
+    counters = store.get("water_counters", {}).get(number, {})
+    checks, settled, billed = {}, {}, {}
+    for period, bill, start, end in water_cycles(statements):
+        year = period[:4]
+        base = billed.get(year, Decimal(0))
+        if bill.get("qty") is not None:
+            billed[year] = base + amount(bill["qty"])
+        if not end:
+            continue
+        first = start or end[:7] + "-01"
+        rows = []
+        for d, row in estimates.items():
+            if first <= d <= end:
+                rows.append(row)
+                settled[d] = period
+        meter_qty = meter_estimate = verified = expected = None
+        if start:
+            prior = date.fromisoformat(start) - timedelta(days=1)
+            expected = (date.fromisoformat(end) - prior).days
+            left, right = counters.get(str(prior)), counters.get(end)
+            if left is not None and right is not None:
+                verified = (
+                    int(left) == bill["previous"] and int(right) == bill["current"]
+                    and right >= left and int(right) - int(left) == bill["qty"]
+                )
+                if right >= left:
+                    delta = amount(right) - amount(left)
+                    meter_qty = float(delta)
+                    meter_estimate = money(water_cost(base + delta) - water_cost(base))
+        checks[period] = {
+            "start": start, "end": end, "days": len(rows), "expected": expected,
+            "qty": float(sum(amount(row["qty"]) for row in rows)) if rows else None,
+            "estimate": money(sum(amount(row["total"]) for row in rows)) if rows else None,
+            "previous": bill["previous"], "current": bill["current"], "verified": verified,
+            "bill_qty": bill["qty"], "bill_total": bill["total"],
+            "meter_qty": meter_qty, "meter_estimate": meter_estimate,
+        }
+    return checks, settled
+
+
+def overview(store, rows, today, grid=None, charger=None, water=None):
     days, gas = project(rows, today)
     calendar = {day: {"gas": dict(row, source="estimate")} for day, row in days.items()}
+    measured = dict(water_estimates(store, water or {}, today))
+    checks, settled = water_checks(store, water or {}, measured)
+    for day, row in measured.items():
+        calendar.setdefault(day, {})["water"] = row
     months = {}
     for m, g in gas.items():
         months[m] = {
@@ -192,6 +309,8 @@ def overview(store, rows, today, grid=None, charger=None):
             d, kind = key.split("/")
             items = calendar.setdefault(d, {})
             row = items.get(kind, {}).copy()
+            if kind == "water":
+                row.pop("water_rate", None)
             # A hand correction replaces a known estimate by its delta.
             # Never replace a full month with only the visible part of a rolling window.
             summary = months.get(d[:7], {}).get(kind)
@@ -220,13 +339,15 @@ def overview(store, rows, today, grid=None, charger=None):
                     "estimated": False,
                 },
             )
-            if row.get("total") is not None:
+            if kind == "water" and d in settled and row["source"] == "estimate":
+                group["settled_in"] = settled[d]
+            elif row.get("total") is not None:
                 group["total"] += amount(row["total"])
                 group["costs"] += 1
+                group["estimated"] |= row["source"] == "estimate"
             if row.get("qty") is not None:
                 group["qty"] += amount(row["qty"])
                 group["quantities"] += 1
-            group["estimated"] |= row["source"] == "estimate"
             group["last"] = d
     for (m, kind), group in summaries.items():
         item = months.setdefault(m, {}).setdefault(
@@ -235,17 +356,30 @@ def overview(store, rows, today, grid=None, charger=None):
         if group["costs"] and item["total"] is None:
             item["total"] = money(group["total"])
             item["source"] = "estimate" if group["estimated"] else "daily"
+        elif not group["costs"] and "settled_in" in group:
+            item.update(source="water_settled", settled_in=group["settled_in"])
         if item["qty"] is None and group["quantities"]:
             item["qty"] = float(group["qty"])
         item.setdefault("last", group["last"])
 
+    # Keep the official billing period even when the meter is read every
+    # other month. A statement never creates synthetic daily usage.
+    for period, statement in (water or {}).items():
+        months.setdefault(period, {})["water"] = statement.copy()
     for layer in ("auto", "manual"):
         for key, value in store[layer].items():
             m, kind = key.split("/")
             if meters.get(kind) is not None and layer == "auto":
                 continue
+            if layer == "auto" and kind == "water" and m in (water or {}):
+                continue
             slot = months.setdefault(m, {})
             item = slot.get(kind, {}).copy()
+            if kind == "water" and item.get("source") in ("estimate", "water_settled"):
+                if layer == "auto" and value.get("total") is None:
+                    # A volume-only entity may cover a different set of days.
+                    continue
+                item = {}
             for field, val in value.items():
                 if (
                     field == "source"
@@ -274,6 +408,7 @@ def overview(store, rows, today, grid=None, charger=None):
     return {
         "today": today.isoformat(),
         "months": months,
+        "water_checks": checks,
         "gas": gas,
         "days": days,
         "calendar": calendar,

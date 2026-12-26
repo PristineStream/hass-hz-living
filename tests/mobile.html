@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>生活缴费 · 移动端回归测试</title>
+<style>body{margin:0}pre{white-space:pre-wrap}</style>
+<body><pre id="result">Testing…</pre>
+<script src="../custom_components/hz_living/panel.js"></script>
+<script>
+// Open this file directly in a browser. No HA connection or account required.
+const failures=[]
+function check(condition, label){
+  if(!condition)failures.push(label)
+}
+const sample={qty:5,total:3.28,source:"estimate"}
+function exercise(width,height,readOnly){
+  const period="2026-12", kinds=["power","charger","water","gas"]
+  const row=Object.fromEntries(kinds.map(k=>[k,sample]))
+  const data={today:"2026-12-25",months:{},calendar:{},gas:{},due:0,read_only:readOnly}
+  if(!readOnly)Object.assign(data,{manual:{},daily:{},accounts:{},active_sources:kinds})
+  for(let i=1;i<=12;i++)data.months["2026-"+String(i).padStart(2,"0")]=row
+  for(let i=1;i<=24;i++)data.calendar[period+"-"+String(i).padStart(2,"0")]=row
+  const panel=new LivingPanel()
+  panel.style.cssText="width:"+width+"px;height:"+height+"px"
+  document.body.append(panel)
+  const $=panel.$, action=s=>$('[data-do="'+s+'"]')
+  const pos=()=>$(".calendar").getBoundingClientRect().top-panel.getBoundingClientRect().top
+  const test=(ok,name)=>check(ok,width+" "+(readOnly?"viewer":"admin")+" "+name)
+  try{
+    Object.assign(panel,{data,month:period})
+    panel.render()
+    test(panel.scrollWidth<=panel.clientWidth,"horizontal overflow")
+    panel.scrollTop+=pos()-46
+    const top=pos()
+    const anchored=()=>Math.abs(pos()-top)<1
+    const overview=$(".overview")
+    for(const kind of [...kinds,"all"]){
+      const filter=action("filter:"+kind)
+      filter.focus({preventScroll:true})
+      filter.click()
+      test(panel.filter===kind&&filter.getAttribute("aria-pressed")==="true","selected "+kind)
+      test(filter===panel.shadowRoot.activeElement&&overview===$(".overview"),"lost focus or replaced overview "+kind)
+      test(anchored(),"scrolled on "+kind)
+    }
+    const mode=action("mode")
+    for(const value of ["paid","cost"]){
+      action("mode").click()
+      action("view:"+value).click()
+      test(mode===action("mode")&&anchored(),"mode "+value)
+    }
+    action("filter:gas").click()
+    action("day:2026-12-08").click()
+    action("close").click()
+    test(anchored(),"closing day")
+    if(!readOnly){
+      data.warnings=["账本更新提示"]
+      panel.render()
+      test(anchored(),"height change above calendar")
+    }
+    const month=$(".calendar select")
+    test(month?.value===period,"month picker")
+    if(month){
+      month.value="2026-11"
+      month.dispatchEvent(new Event("change",{bubbles:true}))
+      test(anchored()&&panel.filter==="gas"&&$("#period").value==="2026-11"&&action("day:2026-11-01"),"month context")
+      test($(".calTop h2").textContent.includes("燃气日历"),"kind missing in empty month")
+    }
+    panel.scrollTop=0
+    panel.select(period)
+    action("utility:gas").click()
+    const dialog=$("dialog")
+    action("utility:gas:2026-12:daily").click()
+    dialog.scrollTop=520
+    const tabY=()=>$(".sheetBody .segment").getBoundingClientRect().top
+    const dailyY=tabY()
+    action("utility:gas:2026-12:history").click()
+    test(Math.abs(tabY()-dailyY)<1,"detail tabs moved")
+    dialog.scrollTop=310
+    const scroll=dialog.scrollTop
+    $(".historyList [data-do='utility:gas:2026-09']").click()
+    if(readOnly)action("back")?.click()
+    else dialog.dispatchEvent(new Event("cancel",{cancelable:true}))
+    test($(".historyList")&&dialog.scrollTop===scroll,"history return")
+    dialog.close()
+    panel.scrollTop=0
+    action("utility:water").click()
+    action("goto:water:"+panel.month).click()
+    test(pos()>=0&&pos()<=18&&panel.filter==="water","open daily calendar")
+    const large=document.createElement("style")
+    large.textContent=".utility .through{font-size:21px!important}"
+    panel.shadowRoot.append(large)
+    data.gas[period]={last:"2026-12-25"}
+    panel.render()
+    test([...panel.shadowRoot.querySelectorAll(".through")].every(el=>el.scrollWidth<=el.clientWidth),"large status text overflow")
+  }finally{panel.remove()}
+}
+try{
+  for(const [width,height] of [[320,568],[375,667],[390,844],[430,932],[844,390]]){
+    for(const shared of [true,false])exercise(width,height,shared)
+  }
+}catch(err){failures.push(String(err))}
+document.body.dataset.results=JSON.stringify(failures)
+document.getElementById("result").textContent=failures.length?failures.join("\n"):"PASS"
+</script>
+</body></html>

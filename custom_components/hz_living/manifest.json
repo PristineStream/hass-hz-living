@@ -12,5 +12,5 @@
   "issue_tracker": "https://github.com/PristineStream/hass-hz-living/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "2.2.0"
+  "version": "2.3.0b6"
 }

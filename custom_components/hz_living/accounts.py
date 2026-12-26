@@ -10,7 +10,100 @@ from .ledger import gas_records
 
 POWER = "state_grid"
 GAS = "hangzhou_ranqi"
+GAS_HISTORY_UPDATED = GAS + "_history_updated"
 _LOGGER = logging.getLogger(__name__)
+REFRESH_TIMEOUT = 60
+
+
+async def _refresh_grid(hass):
+    """Refresh both meters in one state_grid transaction."""
+    client = hass.data.get(POWER)
+    coordinator = getattr(client, "coordinator", None)
+    if coordinator is None:
+        return "unavailable"
+    # state_grid 0.9.16's ordinary coordinator tick can use a 12-hour
+    # cache. Serialize the explicit refresh with that tick and push updates.
+    lock = getattr(getattr(coordinator, "_debounced_refresh", None), "async_lock", None)
+    if not (
+        getattr(client, "web_channel", False)
+        and callable(lock)
+        and callable(getattr(client, "refresh_data", None))
+        and callable(getattr(client, "get_door_account", None))
+        and callable(getattr(coordinator, "async_set_updated_data", None))
+    ):
+        return "cached"
+    async with lock():
+        if hass.data.get(POWER) is not client or client.coordinator is not coordinator:
+            return "unavailable"
+        result = await client.refresh_data(force_refresh=True)
+        if result == 0 or not getattr(client, "fetch_ok", 0):
+            return "failed"
+        coordinator.async_set_updated_data(client.get_door_account())
+        return "checked"
+
+
+async def _refresh_gas(hass, entry_id):
+    """Use the selected account's regular query, without forcing a full backfill."""
+    coordinator = hass.data.get(GAS, {}).get(entry_id)
+    # The independent browser pushes its own readings. Querying the offline
+    # direct endpoint cannot make the browser sync, and may prompt for login.
+    if (
+        getattr(coordinator, "browser_received", None)
+        and getattr(coordinator, "browser_latest", None)
+        and not getattr(coordinator, "direct_online", False)
+    ):
+        return "cached"  # Upgraded to "browser" only after reading valid history.
+    if not callable(getattr(coordinator, "async_refresh", None)):
+        return "unavailable"
+    await coordinator.async_refresh()
+    return "checked" if coordinator.last_update_success else "failed"
+
+
+async def _refresh_sensors(hass, entities):
+    await hass.services.async_call(
+        "homeassistant", "update_entity", {"entity_id": sorted(entities)}, blocking=True
+    )
+    return "entity"
+
+
+async def _query(provider, *args):
+    try:
+        async with asyncio.timeout(REFRESH_TIMEOUT):
+            return await provider(*args)
+    except TimeoutError:
+        return "timeout"
+    except Exception as err:  # noqa: BLE001 - provider errors can contain account data
+        _LOGGER.debug("Refresh failed for %s (%s)", provider.__name__, type(err).__name__)
+        return "failed"
+
+
+async def refresh_sources(hass, data, gas_id, meters, selected):
+    """Only query sources selected on the server, never client-supplied identifiers."""
+    status = {kind: "manual" for kind in (*GRID_KEYS, "gas", "water")}
+    if data.get("accounts", {}).get("water"):
+        status["water"] = "registered"
+    jobs = {}
+    grid = []
+    for kind, meter in selected.items():
+        if meter and meter in meters:
+            grid.append(kind)
+        elif meter:
+            status[kind] = "unavailable"
+    if grid:
+        jobs[tuple(grid)] = _query(_refresh_grid, hass)
+    if gas_id:
+        jobs[("gas",)] = _query(_refresh_gas, hass, gas_id)
+    for kind, fields in data["bindings"].items():
+        sensors = {key for key in fields.values() if key.startswith("sensor.")}
+        if sensors:
+            jobs[(kind,)] = _query(_refresh_sensors, hass, sensors)
+        else:
+            status[kind] = "local"
+    results = await asyncio.gather(*jobs.values())
+    for kinds, result in zip(jobs, results, strict=True):
+        for kind in kinds:
+            status[kind] = result
+    return status
 
 
 def masked(value):
@@ -51,9 +144,10 @@ def daily_gas(hass, entry_id):
 async def gas_history(hass, data, entry_id, today, warnings):
     """Merge optional history and daily snapshots without crossing account boundaries."""
     if not entry_id:
-        return []
+        return [], False
     cache = data.setdefault("gas_cache", {}).setdefault(entry_id, {})
     readings = {}
+    browser = False
     if hass.services.has_service(GAS, "get_history"):
         try:
             async with asyncio.timeout(5):
@@ -70,17 +164,24 @@ async def gas_history(hass, data, entry_id, today, warnings):
         else:
             if isinstance(result, dict):
                 readings = gas_records(result.get("records"), today)
-                if readings and not (
-                    result.get("last_update_success") and result.get("history_synced")
-                ):
-                    warnings.append("燃气同步未完成，显示已有抄表记录")
+                # Yesterday may still be pending. Freshness of the direct
+                # endpoint is independent of the last usable daily reading.
+                latest = result.get("browser_latest")
+                browser = bool(
+                    result.get("browser_received")
+                    and not result.get("direct_online")
+                    and isinstance(latest, str)
+                    and latest in readings
+                )
+                if readings and not browser and result.get("last_update_success") is False:
+                    warnings.append("燃气直连暂不可用，已保留现有读数")
     if not readings:
         readings = gas_records(daily_gas(hass, entry_id), today)
     if readings:
         cache.update(readings)
     else:
         warnings.append("杭州燃气暂不可用" + ("，显示缓存" if cache else ""))
-    return [dict(date=day, **values) for day, values in cache.items()]
+    return [dict(date=day, **values) for day, values in cache.items()], browser
 
 
 GRID_FIELDS = {
@@ -166,10 +267,16 @@ def current_meters(data, meters):
     }
 
 
+def selected_gas(hass, data, gas=None):
+    if gas is None:
+        gas = gas_entries(hass)
+    return data.get("accounts", {}).get("gas") or (next(iter(gas)) if len(gas) == 1 else None)
+
+
 def describe(hass, data):
     choices = data.get("accounts", {})
     gas = gas_entries(hass)
-    gas_id = choices.get("gas") or (next(iter(gas)) if len(gas) == 1 else None)
+    gas_id = selected_gas(hass, data, gas)
     meters = grid_meters(hass)
     selected = current_meters(data, meters)
     water = choices.get("water")

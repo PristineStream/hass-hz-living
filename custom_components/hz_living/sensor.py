@@ -15,6 +15,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
             ("due", "生活缴费 登记待缴", "CNY", "mdi:receipt"),
             ("coverage", "生活缴费 本月已有金额项目数", "项", "mdi:counter"),
             ("gas", "生活缴费 本月燃气估算", "CNY", "mdi:fire"),
+            ("water", "生活缴费 本月水费", "CNY", "mdi:water"),
             ("power", "生活缴费 本月家庭电费", "CNY", "mdi:home-lightning-bolt"),
             ("charger", "生活缴费 本月充电桩电费", "CNY", "mdi:ev-station"),
             ("electricity", "生活缴费 本月已知电费合计", "CNY", "mdi:lightning-bolt"),
@@ -39,7 +40,7 @@ class LivingSensor(SensorEntity):
         data = self.ledger.snapshot
         if self.key == "gas":
             return data["gas"].get(data["today"][:7], {}).get("total")
-        if self.key in ("power", "charger"):
+        if self.key in ("power", "charger", "water"):
             return data["months"].get(data["today"][:7], {}).get(self.key, {}).get("total")
         return data[self.key]
 

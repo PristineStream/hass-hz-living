@@ -1,6 +1,7 @@
-"""HA-native provider setup. Forward credentials only to the provider's config flow."""
+"""HA-native provider setup. Keep credentials out of the ledger and entry options."""
 
 import re
+from collections import Counter
 from contextlib import suppress
 
 import voluptuous as vol
@@ -13,6 +14,17 @@ from homeassistant.loader import async_get_custom_components
 from . import DOMAIN
 from .accounts import GAS, POWER, current_meters, gas_entries, grid_meters, masked
 from .electricity import DuplicateSourceError
+from .water_api import WaterError
+
+
+def _water_error(err):
+    """Use only fixed translations, never messages returned by the portal."""
+    if err.code in (
+        "blocked", "rate_limit", "network", "invalid_auth", "mismatch", "expired",
+        "invalid_data", "unlinked", "service", "server", "busy", "conflict",
+    ):
+        return "water_" + err.code
+    return "water_service"
 
 
 class LivingFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -35,9 +47,11 @@ class LivingFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 class AccountFlow(config_entries.OptionsFlow):
     pending = None
+    _water_challenge: tuple[str, int] | None = None
 
     @callback
     def async_remove(self):
+        self._water_challenge = None
         if self.pending:
             with suppress(UnknownFlow):
                 self.hass.config_entries.flow.async_abort(self.pending)
@@ -50,7 +64,49 @@ class AccountFlow(config_entries.OptionsFlow):
         self.revision = ledger.data["rev"]
         self.current = dict(ledger.data.get("accounts", {}))
         return self.async_show_menu(
-            step_id="init", menu_options=["power", "charger", "water", "gas"]
+            step_id="init",
+            menu_options=["power", "charger", "water", "water_login", "gas", "viewers"],
+        )
+
+    async def async_step_viewers(self, user_input=None):
+        """Share read access by HA user ID through HA's admin-only options flow."""
+        users = {
+            user.id: user.name or user.id
+            for user in await self.hass.auth.async_get_users()
+            if user.is_active and not user.is_admin and not user.system_generated
+        }
+        current = tuple(self.config_entry.options.get("viewers", []))
+        errors = {}
+        if user_input is not None:
+            if self._original_viewers != current:
+                return self.async_abort(reason="conflict")
+            selected = user_input.get("viewers", [])
+            # A user can be disabled or removed while the form is open.
+            if all(uid in users for uid in selected):
+                return self.async_create_entry(
+                    title="",
+                    data={**self.config_entry.options, "viewers": list(dict.fromkeys(selected))},
+                )
+            errors["base"] = "invalid_viewers"
+
+        self._original_viewers = current
+        counts = Counter(name.casefold() for name in users.values())
+        choices = [
+            {
+                "value": uid,
+                "label": name if counts[name.casefold()] == 1 else f"{name} · {uid[-6:]}",
+            }
+            for uid, name in users.items()
+        ]
+        field = vol.Optional(
+            "viewers", description={"suggested_value": [uid for uid in current if uid in users]}
+        )
+        return self.async_show_form(
+            step_id="viewers",
+            data_schema=vol.Schema({
+                field: selector({"select": {"options": choices, "multiple": True, "mode": "list"}})
+            }),
+            errors=errors,
         )
 
     async def finish(self, kind, value):
@@ -81,6 +137,82 @@ class AccountFlow(config_entries.OptionsFlow):
             errors=errors,
             description_placeholders={"status": masked(existing) if existing else "尚未登记"},
         )
+
+    def _water_form(self, error=None):
+        return self.async_show_form(
+            step_id="water_login",
+            data_schema=vol.Schema(
+                {vol.Optional("phone"): str, vol.Optional("disconnect", default=False): bool}
+            ),
+            description_placeholders={"status": masked(self.current["water"])},
+            errors={"base": error} if error else {},
+        )
+
+    def _water_current(self, ledger):
+        return (
+            ledger is not None
+            and not ledger.closing
+            and ledger is self.hass.data.get(DOMAIN)
+            and self.current.get("water") == ledger.data.get("accounts", {}).get("water")
+        )
+
+    async def async_step_water_login(self, user_input=None):
+        """Send one code only after explicit submission for the registered account."""
+        self._water_challenge = None
+        account = self.current.get("water")
+        if not account:
+            return self.async_abort(reason="water_unlinked")
+        ledger = self.hass.data.get(DOMAIN)
+        if not self._water_current(ledger):
+            return self.async_abort(reason="water_conflict")
+        if user_input is None:
+            return self._water_form()
+        try:
+            if user_input.get("disconnect"):
+                await ledger.water.disconnect(account)
+                return self.async_create_entry(title="", data=dict(self.config_entry.options))
+            phone = user_input.get("phone", "").strip()
+            if not re.fullmatch(r"1[0-9]{10}", phone):
+                return self._water_form("invalid_phone")
+            timestamp = await ledger.water.send_code(phone, account)
+        except WaterError as err:
+            return self._water_form(_water_error(err))
+        if not self._water_current(ledger):
+            return self.async_abort(reason="water_conflict")
+        self._water_challenge = phone, timestamp
+        return await self.async_step_water_verify()
+
+    async def async_step_water_verify(self, user_input=None):
+        ledger = self.hass.data.get(DOMAIN)
+        if not self._water_challenge or not self._water_current(ledger):
+            self._water_challenge = None
+            return self.async_abort(reason="water_conflict")
+        account = self.current["water"]
+        if user_input is None:
+            return self.async_show_form(
+                step_id="water_verify",
+                data_schema=vol.Schema(
+                    {
+                        vol.Required("code"): selector({"text": {"type": "password"}}),
+                        vol.Required("password"): selector({"text": {"type": "password"}}),
+                    }
+                ),
+                description_placeholders={"status": masked(account)},
+            )
+        # Consume this challenge once, including on provider errors or timeouts.
+        phone, timestamp = self._water_challenge
+        self._water_challenge = None
+        code = user_input["code"].strip()
+        password = user_input["password"]
+        if not code or not password:
+            return self._water_form("water_invalid_auth")
+        try:
+            await ledger.water.login(phone, account, password, code, timestamp)
+        except WaterError as err:
+            return self._water_form(_water_error(err))
+        if not self._water_current(ledger):
+            return self.async_abort(reason="water_conflict")
+        return self.async_create_entry(title="", data=dict(self.config_entry.options))
 
     async def async_step_charger(self, user_input=None):
         return await self.async_step_power(user_input)

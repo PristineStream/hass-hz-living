@@ -19,7 +19,16 @@
           "power": "Household electricity · State Grid",
           "charger": "EV charging · Separate meter",
           "water": "Water account number",
-          "gas": "Hangzhou gas account"
+          "water_login": "Sign in to Hangzhou Water",
+          "gas": "Hangzhou gas account",
+          "viewers": "Viewing access"
+        }
+      },
+      "viewers": {
+        "title": "Viewing access",
+        "description": "Selected users can view bills, usage, and calendars. They cannot change data or account settings. Deselect users and save to revoke access. Leave the selection empty for administrators only.\n\nWhen sharing is enabled, other signed-in users may see the sidebar link but cannot view the contents.",
+        "data": {
+          "viewers": "Home Assistant users with viewing access"
         }
       },
       "power": {
@@ -62,14 +71,31 @@
       },
       "water": {
         "title": "Hangzhou water",
-        "description": "Local registration ({status}). To record charges, link water sensors or enter your bills manually. Registration does not query Alipay or the water company.",
+        "description": "Current registration ({status}). Enter the water account number linked to your Hangzhou Water account. Then choose Sign in to Hangzhou Water to sync bills. You can also link water sensors or add bills manually.",
         "data": {
           "water_number": "Water account number",
           "clear": "Remove the local account number"
         }
+      },
+      "water_login": {
+        "title": "Sign in to Hangzhou Water",
+        "description": "Water account {status}. Enter the mobile number registered with Hangzhou Water. Submitting requests one SMS code. To disconnect instead, select the checkbox below. Your bills and registered account number will be kept.",
+        "data": {
+          "phone": "Registered mobile number",
+          "disconnect": "Clear local sign-in and stop syncing"
+        }
+      },
+      "water_verify": {
+        "title": "Verify Hangzhou Water sign-in",
+        "description": "Water account {status}. Enter the SMS code and the password for the Hangzhou Water portal on a trusted connection. Home Assistant keeps the session for future queries. It does not save your password or code.",
+        "data": {
+          "code": "SMS code",
+          "password": "Hangzhou Water portal password"
+        }
       }
     },
     "error": {
+      "invalid_viewers": "A selected user is no longer available. Check your selection.",
       "invalid_phone": "Enter an 11-digit mobile number",
       "invalid_auth": "Check your account details",
       "cannot_connect": "Could not reach the provider",
@@ -77,7 +103,19 @@
       "invalid_verification_code": "Verification failed. Sign in again",
       "rk001_rate_limit": "Too many sign-in attempts. Try again later",
       "grid_login": "Sign-in failed. Check your State Grid account and verification settings",
-      "duplicate_meter": "Choose separate meters or use the household meter alone"
+      "duplicate_meter": "Choose separate meters or use the household meter alone",
+      "water_blocked": "Hangzhou Water declined the request. Check access to the official portal.",
+      "water_rate_limit": "Too many requests. Wait before trying again.",
+      "water_network": "Could not confirm the result due to a connection issue. Avoid repeated submissions.",
+      "water_invalid_auth": "Sign-in failed. Check your phone number, SMS code and portal password.",
+      "water_mismatch": "The registered water account does not match the accounts linked in the official portal. Check the account number.",
+      "water_expired": "The verification or session expired. Sign in again.",
+      "water_invalid_data": "The reply from Hangzhou Water could not be verified. Check the official portal.",
+      "water_unlinked": "Register your water account number first.",
+      "water_service": "Hangzhou Water could not complete the request. Try later.",
+      "water_server": "Hangzhou Water returned a server error. Avoid repeated submissions.",
+      "water_busy": "A Hangzhou Water request is in progress. Please wait.",
+      "water_conflict": "Your water account or sign-in flow changed. Open settings again."
     },
     "abort": {
       "not_ready": "Wait for the ledger to finish loading",
@@ -85,7 +123,9 @@
       "conflict": "The ledger has changed. Open setup again",
       "provider_busy": "The account already exists or the sign-in session expired",
       "missing_provider": "Install the corresponding State Grid or Hangzhou Ranqi integration first",
-      "duplicate_source": "Another utility already uses this meter. Check the linked entities"
+      "duplicate_source": "Another utility already uses this meter. Check the linked entities",
+      "water_unlinked": "Register your water account number first.",
+      "water_conflict": "Your water account or sign-in flow changed. Open settings again."
     }
   }
 }
