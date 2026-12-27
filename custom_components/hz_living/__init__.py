@@ -49,7 +49,7 @@ from .ledger import (
     overview,
     source_values,
 )
-from .water import merge_water, water_months, yuhang_snapshot
+from .water import import_yuhang_history, merge_water, water_months, yuhang_entry, yuhang_snapshot
 from .water_api import WaterError, WaterSync
 
 DOMAIN = "hz_living"
@@ -77,6 +77,7 @@ class Ledger:
         self.lock = asyncio.Lock()
         self.manual_lock = asyncio.Lock()
         self.next_manual = 0.0
+        self.next_yuhang = 0.0
         self.snapshot = {}
         self.viewers = frozenset()
         self.water = WaterSync(self)
@@ -230,10 +231,29 @@ class Ledger:
                 "refresh": {"at": datetime.now(ZONE).strftime("%H:%M"), "sources": sources},
             }
 
-    async def update(self, now=None, change=None, *, account=None, water_batch=None):
+    async def yuhang_history(self):
+        """Use the bound provider's read client without copying its credentials."""
+        if self.water.lock.locked() or monotonic() < self.next_yuhang:
+            raise ValueError
+        async with self.water.lock:
+            entry = yuhang_entry(self.hass, self.data)
+            coordinator = getattr(entry, "runtime_data", None)
+            number = self.data.get("accounts", {}).get("water")
+            if (self.closing or self.water.account or not number
+                    or getattr(coordinator, "account", None) != number
+                    or not getattr(coordinator, "last_update_success", False)):
+                raise ValueError
+            self.next_yuhang = monotonic() + MANUAL_INTERVAL
+            api = coordinator.api
+            if not any(row["account"] == number for row in await api.accounts()):
+                raise ValueError
+            response = await api._read("/mobile/buss/getWaterBill", {"hh": number})
+            return await self.update(yuhang_batch=(coordinator, number, response.get("items")))
+
+    async def update(self, now=None, change=None, *, account=None, water_batch=None, yuhang_batch=None):
         async with self.lock:
             if self.closing:
-                if change is None and account is None and water_batch is None:
+                if change is None and account is None and water_batch is None and yuhang_batch is None:
                     return self.snapshot
                 raise ValueError("生活缴费正在重新加载，请刷新后再试")
             today = datetime.now(ZONE).date()
@@ -342,6 +362,13 @@ class Ledger:
                     warnings.append(name + "金额、用量或账期异常，请检查实体")
             number = data.get("accounts", {}).get("water")
             yuhang = None if self.water.account else yuhang_snapshot(self.hass, data, today)
+            if yuhang_batch is not None:
+                coordinator, original, items = yuhang_batch
+                entry = yuhang_entry(self.hass, data)
+                if (not yuhang or original != number
+                        or getattr(entry, "runtime_data", None) is not coordinator):
+                    raise ValueError
+                receipt = import_yuhang_history(data, number, items, today)
             ledger_data = data
             if yuhang:
                 labels["water"] += " · 余杭水务"
@@ -467,6 +494,15 @@ async def handle_water_history(hass, connection, msg):
     if ledger is None:
         connection.send_error(msg["id"], "not_ready", "生活缴费正在启动")
         return
+    if ledger.snapshot.get("yuhang_water"):
+        try:
+            result = await ledger.yuhang_history()
+        except Exception:
+            # Do not expose provider exceptions, credentials or customer data.
+            connection.send_error(msg["id"], "water_history_failed", "余杭水务补查失败，请检查登录状态并稍后重试")
+            return
+        connection.send_result(msg["id"], result)
+        return
     try:
         result = await ledger.water.history()
     except WaterError as err:
@@ -534,10 +570,10 @@ async def register_panel(hass, shared):
     await panel_custom.async_register_panel(
         hass,
         frontend_url_path=PATH,
-        webcomponent_name="hz-living-panel-v230b7",
+        webcomponent_name="hz-living-panel-v230b8",
         sidebar_title="生活缴费",
         sidebar_icon="mdi:receipt-text-outline",
-        module_url=URL + "?v=2.3.0b7",
+        module_url=URL + "?v=2.3.0b8",
         require_admin=not shared,
     )
 

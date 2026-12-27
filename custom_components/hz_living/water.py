@@ -214,7 +214,7 @@ def water_months(data):
     return {period: dict(bill, source="water_bill") for period, bill in bills.items()}
 
 
-def yuhang_snapshot(hass, data, today):
+def yuhang_entry(hass, data):
     """Read only an exact account match from the optional local coordinator."""
     number = data.get("accounts", {}).get("water")
     if not number or "water" in data.get("bindings", {}):
@@ -223,9 +223,16 @@ def yuhang_snapshot(hass, data, today):
         entry for entry in hass.config_entries.async_entries("yuhang_water")
         if entry.data.get("account") == number and not getattr(entry, "disabled_by", None)
     ]
-    if len(matches) != 1:
+    return matches[0] if len(matches) == 1 else None
+
+
+def yuhang_snapshot(hass, data, today):
+    """Keep the current provider statement independent of historical imports."""
+    entry = yuhang_entry(hass, data)
+    if entry is None:
         return None
-    coordinator = getattr(matches[0], "runtime_data", None)
+    number = data["accounts"]["water"]
+    coordinator = getattr(entry, "runtime_data", None)
     values = getattr(coordinator, "data", None)
     if not getattr(coordinator, "last_update_success", False) or not isinstance(values, dict):
         return {"water_state": "failed"}
@@ -250,3 +257,38 @@ def yuhang_snapshot(hass, data, today):
     except (ValueError, ArithmeticError):
         return {"water_state": "failed"}
     return dict(result, water_state="ready")
+
+
+def import_yuhang_history(data, number, items, today):
+    """Backfill only missing months. Never persist the portal's raw records."""
+    if not isinstance(items, list) or number != data.get("accounts", {}).get("water"):
+        raise ValueError("余杭水务返回异常或户号已变更")
+    cache = data.setdefault("yuhang", {}).get(number, {})
+    valid, blocked = {}, set()
+    for item in items:
+        if not isinstance(item, dict) or str(item.get("hh", number)) != number:
+            continue
+        month = item.get("zdyf")
+        if (not isinstance(month, str) or not re.fullmatch(r"20[0-9]{2}-(0[1-9]|1[0-2])", month)
+                or month > today.isoformat()[:7]):
+            continue
+        try:
+            total = _number(str(item.get("hjje")).strip().removesuffix("元").strip(), _TOTAL)
+            volume = item.get("ysl")
+            qty = (None if volume in (None, "") else
+                   _number(str(volume).strip().removesuffix("吨").strip(), _QUANTITY))
+            status = {"交清": "paid", "未交清": "due", "未交": "due"}.get(str(item.get("xzbz")), "unknown")
+        except ValueError:
+            blocked.add(month)
+            continue
+        bill = {"total": total, "qty": qty, "status": status, "day": None}
+        if month in valid and valid[month] != bill:
+            blocked.add(month)
+        valid[month] = bill
+    months = sorted(valid.keys() - blocked)
+    missing = [month for month in months if month not in cache]
+    if missing:
+        data["yuhang"].setdefault(number, {}).update({m: valid[m] for m in missing})
+    return {"provider": "yuhang", "records": len(items), "months": len(months),
+            "added": len(missing), "updated": 0,
+            "first": months[0] if months else None, "latest": months[-1] if months else None}

@@ -392,7 +392,9 @@ function waterConnection(data,busy=false,result=""){
    <div class="spread"><h3>余杭水务</h3><small>${state}</small></div>
    <p class="note">${[latest,stamp&&"最近查询 "+stamp].filter(Boolean).join(" · ")}</p>
    <p class="note">从本机余杭水务读取最近一期账单，逐月留存。暂无每日用量。</p>
-   <a class="link" href="/config/integrations/integration/yuhang_water">余杭水务设置 ${icon("arrow",16)}</a></div>`
+   <div class="spread"><a class="link" href="/config/integrations/integration/yuhang_water">余杭水务设置 ${icon("arrow",16)}</a>
+   <button class="link" data-do="water-history" aria-busy="${busy}" ${busy?"disabled":""}>${busy?"正在补查…":"补查历史账单"}</button></div>
+   ${result&&!busy?`<p role="status" class="note">${esc(result)}</p>`:""}</div>`
  return `<div class="group tier">
    <div class="spread"><h3>杭水直连</h3><small class="${waterNeedsAttention(data.water_state)?"danger":""}">${state}</small></div>
    ${latest||stamp?`<p class="note">${[latest,stamp&&"最近接收 "+stamp].filter(Boolean).join(" · ")}</p>`:""}
@@ -1025,12 +1027,14 @@ class LivingPanel extends HTMLElement{
   this.waterHistoryMessage=""
   this.refreshSheet(["water"])
   try{
-   const {added,months,missing,partial}=await this.h.callWS({type:"hz_living/water_history"})
+   const {added,months,missing,partial,provider,records,first,latest}=await this.h.callWS({type:"hz_living/water_history"})
    const count=`查询 ${months} 个月，新增 ${added} 天`
-   this.waterHistoryMessage=`${partial?"部分完成。":""}${count}，${missing?"仍缺 "+missing+" 天":partial?"请稍后重试":"今年用量已齐全"}。`
+   this.waterHistoryMessage=provider==="yuhang"?
+    `返回 ${records} 条，有效 ${months} 个月${first?"（"+first+" 至 "+latest+"）":""}，新增 ${added} 个月。`:
+    `${partial?"部分完成。":""}${count}，${missing?"仍缺 "+missing+" 天":partial?"请稍后重试":"今年用量已齐全"}。`
    await this.load(undefined,false,["water"])
   }catch{
-   this.waterHistoryMessage="补查失败，请核对杭水登录状态后稍后重试。"
+   this.waterHistoryMessage=this.data.yuhang_water?"补查失败，请核对余杭水务登录状态，至少间隔一分钟再试。":"补查失败，请核对杭水登录状态后稍后重试。"
   }finally{
    this.waterHistoryBusy=false
    if(this.page?.[0]==="accounts"&&this.$("dialog").open)this.refreshSheet(["water"])
@@ -1152,4 +1156,4 @@ class LivingPanel extends HTMLElement{
   a.download="生活缴费-"+this.data.today+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
  }
 }
-if(!customElements.get("hz-living-panel-v230b7"))customElements.define("hz-living-panel-v230b7",LivingPanel)
+if(!customElements.get("hz-living-panel-v230b8"))customElements.define("hz-living-panel-v230b8",LivingPanel)
