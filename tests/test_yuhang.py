@@ -43,3 +43,24 @@ class YuhangTests(unittest.TestCase):
         self.coordinator.last_update_success = False
         self.assertEqual(self.sync()["water_state"], "failed")
         self.assertEqual(self.data["yuhang"]["001234"]["2026-11"]["total"], 0)
+
+    def test_history_preserves_current_and_skips_invalid_records(self):
+        from water import import_yuhang_history
+        self.sync()
+        def row(month, amount="5.70元", **extra):
+            return dict(zdyf=month, hjje=amount, ysl="2吨", xzbz="交清", **extra)
+        items = [row("2026-10"), row("2026-09", address="private"), row("2026-09"),
+                 row("2026-08", "0元"), row("2026-07"), row("2026-07", "3.40元"),
+                 row("2026-06", hh="991234"), row("2026-05", "-1"), row("2027-01")]
+        def run():
+            return import_yuhang_history(self.data, "001234", items, date(2026, 11, 28))
+        self.assertEqual(run(), dict(provider="yuhang", records=9, months=3, added=2,
+                                     updated=0, first="2026-08", latest="2026-10"))
+        self.assertEqual(run()["added"], 0)
+        bills = self.data["yuhang"]["001234"]
+        self.assertEqual(bills["2026-10"]["total"], 14.25)
+        self.assertEqual(bills["2026-09"], dict(total=5.7, qty=2, status="paid", day=None))
+        self.assertNotIn("private", repr(bills))
+        self.data["accounts"]["water"] = "991234"
+        with self.assertRaises(ValueError):
+            run()

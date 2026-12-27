@@ -678,3 +678,15 @@ test("Yuhang statement shows the matching utility without Hangzhou login",()=>{
   assert.match(html,/已缴/)
   assert.doesNotMatch(html,/杭水登录|杭水直连|补查今年/)
 })
+
+test("Yuhang backfill reports records and months separately from daily water",async()=>{
+  const panel=Object.create(LivingPanel.prototype)
+  let note
+  Object.assign(panel,{data:{yuhang_water:true},refreshSheet(){},load:async()=>{},
+    $:()=>({open:false}),notify:s=>{note=s},h:{callWS:async msg=>{
+      assert.equal(msg.type,"hz_living/water_history")
+      return {provider:"yuhang",records:4,months:3,added:2,first:"2026-06",latest:"2026-08"}
+    }}})
+  await panel.waterHistory()
+  assert.match(note,/返回 4 条，有效 3 个月（2026-06 至 2026-08），新增 2 个月/)
+})
