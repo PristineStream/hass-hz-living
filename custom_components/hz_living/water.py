@@ -212,3 +212,41 @@ def water_months(data):
         return {}
     bills = data.get("water_cache", {}).get(account, {})
     return {period: dict(bill, source="water_bill") for period, bill in bills.items()}
+
+
+def yuhang_snapshot(hass, data, today):
+    """Read only an exact account match from the optional local coordinator."""
+    number = data.get("accounts", {}).get("water")
+    if not number or "water" in data.get("bindings", {}):
+        return None
+    matches = [
+        entry for entry in hass.config_entries.async_entries("yuhang_water")
+        if entry.data.get("account") == number and not getattr(entry, "disabled_by", None)
+    ]
+    if len(matches) != 1:
+        return None
+    coordinator = getattr(matches[0], "runtime_data", None)
+    values = getattr(coordinator, "data", None)
+    if not getattr(coordinator, "last_update_success", False) or not isinstance(values, dict):
+        return {"water_state": "failed"}
+    if getattr(coordinator, "account", None) != number:
+        return {"water_state": "failed"}
+    stamp = values.get("last_success")
+    result = {"water_received": stamp.isoformat() if isinstance(stamp, datetime) else None}
+    if values.get("bill_period") is None and values.get("bill_amount") is None:
+        return dict(result, water_state="no_bills")
+    paid = values.get("bill_paid")
+    try:
+        row = {
+            "month": values.get("bill_period"),
+            "total": _portal_number(values.get("bill_amount"), _TOTAL),
+            "qty": (None if values.get("bill_usage") is None
+                    else _portal_number(values["bill_usage"], _QUANTITY)),
+            "status": "paid" if paid is True else "due" if paid is False else "unknown",
+        }
+        # Keep provider histories separate, even if the two utilities use identical IDs.
+        cache = data.setdefault("yuhang", {})
+        merge_water({"accounts": data["accounts"], "water_cache": cache}, number, [row], today)
+    except (ValueError, ArithmeticError):
+        return {"water_state": "failed"}
+    return dict(result, water_state="ready")

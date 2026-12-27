@@ -4,7 +4,7 @@ const brief={...labels,power:"家用电",charger:"充电桩"}
 const kinds=Object.keys(labels)
 const providers={power:"国家电网",charger:"国家电网",water:"杭州水务",gas:"杭州燃气"}
 const units={power:"kWh",charger:"kWh",water:"m³",gas:"m³"}
-const provider=(data,k)=>k==="gas"&&data.towngas?"港华燃气":providers[k]
+const provider=(data,k)=>k==="water"&&data.yuhang_water?"余杭水务":k==="gas"&&data.towngas?"港华燃气":providers[k]
 const source={towngas:"港华账单",estimate:"估算",daily:"日费合计",grid:"国网账单",water_bill:"杭水账单",water_meter:"用水量",meter:"仅用量",manual:"已录入",entity:"账单实体",live:"月累计"}
 const icons={
  down:"m6 9 6 6 6-6",check:"m5 13 5 5 10-12",
@@ -245,7 +245,7 @@ dialog{width:100%;border-radius:25px 25px 0 0;margin:auto auto 0;max-height:93dv
 @container(max-width:365px){.calTop h2{font-size:17px}.calTop .link,.calPeriod{font-size:13px;gap:2px}}
 @container(max-width:540px){.sheetBody .segment{top:70px}.chapter{margin-top:12px}.calFoot{font-size:12px}.group .rowBody{gap:7px}.group .eventRow{gap:9px}.sheetBody .group .entry{gap:5px}}
 `
-const flowText={"step": {"init": {"title": "生活缴费 · 账号接入", "menu_options": {"power": "家庭用电 · 国家电网", "charger": "充电桩 · 独立电表", "water": "水费 · 杭州水务户号", "gas": "燃气 · 杭州燃气或港华燃气"}}, "power": {"title": "登录国家电网", "description": "使用网上国网的登录手机号和密码。由本机 state_grid 社区集成验证并保存登录摘要。请在可信网络中操作，电表同步后可设置家庭和充电桩电表。", "data": {"phone": "网上国网手机号", "password": "网上国网密码"}}, "sms": {"title": "国网新设备验证", "description": "请输入国网发送的短信验证码。", "data": {"verification_code": "6 位验证码"}}, "meter": {"title": "分配国网电表", "description": "按户号尾号和本月用量核对。共用家庭电表时，充电桩选「不使用国网电表」。未选用的旧表自动快照会清除，手工记录保留。选择电表会替代该项自选实体。", "data": {"meter": "家庭用电", "charger_meter": "充电桩"}}, "gas": {"title": "燃气账户", "description": "选择已有的杭州燃气或港华燃气账户。新增港华账户请先在设备与服务中配置港华燃气。", "data": {"gas_id": "燃气账户"}}, "new_gas": {"title": "添加杭州燃气账户", "description": "将通过本机杭州燃气集成核验户号和地址，并在 HA 中添加该账户。", "data": {"user_number": "燃气用户编号", "address": "燃气账单上的用气地址"}}, "water": {"title": "杭州水务", "description": "当前{status}。请填写杭水网上营业厅的缴费户号。直连请在「设置 → 设备与服务 → 杭州生活缴费 → 配置 → 杭水登录」中操作。也可绑定水费实体或手工记账。", "data": {"water_number": "水费缴费户号", "clear": "取消本地户号登记"}}}, "error": {"invalid_phone": "请填写 11 位手机号", "invalid_auth": "账户信息验证失败，请核对输入", "cannot_connect": "暂时无法连接服务商", "invalid_water": "请输入 5 至 32 位的水费户号，可包含字母、数字和连字符", "invalid_verification_code": "验证码未通过，请重新登录", "rk001_rate_limit": "国网登录次数受限，请稍后再试", "grid_login": "国网未能完成登录，请先在网上国网核对账户和安全验证", "duplicate_meter": "两项不能选同一块电表。共表时只选家庭用电即可。"}, "abort": {"not_ready": "请等生活缴费启动完成再打开", "syncing": "国网电表尚未同步。同步完成后请重新打开账号接入，分配家庭与充电桩电表。", "conflict": "账本已更新，请重新打开配置", "provider_busy": "已有该账户或登录流程失效，请重新打开配置", "missing_provider": "请先安装对应的国家电网或杭州燃气集成", "duplicate_source": "已有自选实体使用了同一电表。请先在「自选水电实体」中调整。"}}
+const flowText={"step": {"init": {"title": "生活缴费 · 账号接入", "menu_options": {"power": "家庭用电 · 国家电网", "charger": "充电桩 · 独立电表", "water": "水费 · 缴费户号", "gas": "燃气 · 杭州燃气或港华燃气"}}, "power": {"title": "登录国家电网", "description": "使用网上国网的登录手机号和密码。由本机 state_grid 社区集成验证并保存登录摘要。请在可信网络中操作，电表同步后可设置家庭和充电桩电表。", "data": {"phone": "网上国网手机号", "password": "网上国网密码"}}, "sms": {"title": "国网新设备验证", "description": "请输入国网发送的短信验证码。", "data": {"verification_code": "6 位验证码"}}, "meter": {"title": "分配国网电表", "description": "按户号尾号和本月用量核对。共用家庭电表时，充电桩选「不使用国网电表」。未选用的旧表自动快照会清除，手工记录保留。选择电表会替代该项自选实体。", "data": {"meter": "家庭用电", "charger_meter": "充电桩"}}, "gas": {"title": "燃气账户", "description": "选择已有的杭州燃气或港华燃气账户。新增港华账户请先在设备与服务中配置港华燃气。", "data": {"gas_id": "燃气账户"}}, "new_gas": {"title": "添加杭州燃气账户", "description": "将通过本机杭州燃气集成核验户号和地址，并在 HA 中添加该账户。", "data": {"user_number": "燃气用户编号", "address": "燃气账单上的用气地址"}}, "water": {"title": "水费户号", "description": "当前{status}。请填写完整缴费户号。余杭用户请先配置余杭水务集成，户号一致时自动读取月账单。杭州水务用户保存后可在集成配置中选择「杭水登录」。也可绑定水费实体或手工记账。", "data": {"water_number": "水费缴费户号", "clear": "取消本地户号登记"}}}, "error": {"invalid_phone": "请填写 11 位手机号", "invalid_auth": "账户信息验证失败，请核对输入", "cannot_connect": "暂时无法连接服务商", "invalid_water": "请输入 5 至 32 位的水费户号，可包含字母、数字和连字符", "invalid_verification_code": "验证码未通过，请重新登录", "rk001_rate_limit": "国网登录次数受限，请稍后再试", "grid_login": "国网未能完成登录，请先在网上国网核对账户和安全验证", "duplicate_meter": "两项不能选同一块电表。共表时只选家庭用电即可。"}, "abort": {"not_ready": "请等生活缴费启动完成再打开", "syncing": "国网电表尚未同步。同步完成后请重新打开账号接入，分配家庭与充电桩电表。", "conflict": "账本已更新，请重新打开配置", "provider_busy": "已有该账户或登录流程失效，请重新打开配置", "missing_provider": "请先安装对应的国家电网或杭州燃气集成", "duplicate_source": "已有自选实体使用了同一电表。请先在「自选水电实体」中调整。"}}
 const colors=k=>`--c:var(--${k})`
 const dot=k=>`<i class="dot" style="${colors(k)}" aria-hidden="true"></i>`
 const badge=k=>`<span class="badge ${k}">${icon(k,24)}</span>`
@@ -388,6 +388,11 @@ function waterConnection(data,busy=false,result=""){
  const time=Number.isFinite(received)?new Date(received+8*3600000).toISOString():""
  const stamp=time?dateLabel(time.slice(0,10))+" "+time.slice(11,16):""
  const state=waterStates[data.water_state]||waterStates.unlinked
+ if(data.yuhang_water)return `<div class="group tier">
+   <div class="spread"><h3>余杭水务</h3><small>${state}</small></div>
+   <p class="note">${[latest,stamp&&"最近查询 "+stamp].filter(Boolean).join(" · ")}</p>
+   <p class="note">从本机余杭水务读取最近一期账单，逐月留存。暂无每日用量。</p>
+   <a class="link" href="/config/integrations/integration/yuhang_water">余杭水务设置 ${icon("arrow",16)}</a></div>`
  return `<div class="group tier">
    <div class="spread"><h3>杭水直连</h3><small class="${waterNeedsAttention(data.water_state)?"danger":""}">${state}</small></div>
    ${latest||stamp?`<p class="note">${[latest,stamp&&"最近接收 "+stamp].filter(Boolean).join(" · ")}</p>`:""}
@@ -885,8 +890,8 @@ class LivingPanel extends HTMLElement{
   const unit=units[k],threshold=limit[stage]
   const facts=[
    [k==="water"&&(waterEstimate||it?.total==null)?"已记录用量":"账单用量",it?.qty==null||(waterEstimate||settled)&&usage?null:quantity(k,it.qty)],
-   ["杭水直连",k==="water"?waterStates[data.water_state]:null],
-   ["金额来源",it?.total!=null?source[it.source]:null],
+   [data.yuhang_water?"余杭水务":"杭水直连",k==="water"?waterStates[data.water_state]:null],
+   ["金额来源",it?.total!=null?data.yuhang_water&&it.source==="water_bill"?"余杭水务账单":source[it.source]:null],
    ...(usage?[[usage.count+" 天用量小计",usage.qty]]:[]),
    ["用量截至",k==="gas"?null:usage?.last||it?.last||null],
    ["日费估算单价",usage?.rate],
@@ -903,7 +908,7 @@ class LivingPanel extends HTMLElement{
    ["当前电费余额",electric&&balance!=null?yuan(balance):null],
    ["国网历史欠费",electric&&arrears!=null?yuan(arrears):null],
   ]
-  const emptyText=k==="water"?"本账期尚未收到水费账单。可在集成设置中选择「配置 → 杭水登录」，也可绑定 HA 实体或手工记账。":ev&&!data.active_sources?.includes(k)?"可选择独立报装的国网充电桩电表。充电桩接在家庭电表下时，只计家庭电费即可。":"本月未收到这一项目的账单或读数。"
+  const emptyText=k==="water"&&data.yuhang_water?"余杭水务尚未同步该月账单。":k==="water"?"本账期尚未收到水费账单。可在集成设置中选择「配置 → 杭水登录」，也可绑定 HA 实体或手工记账。":ev&&!data.active_sources?.includes(k)?"可选择独立报装的国网充电桩电表。充电桩接在家庭电表下时，只计家庭电费即可。":"本月未收到这一项目的账单或读数。"
   this.open(labels[k]+"明细",`<div class="sheetNav">${btn("utility:"+k+":"+shift(m,-1)+":"+tab,"left","上一月")}<b>${periodLabel(m)}</b>${btn("utility:"+k+":"+shift(m,1)+":"+tab,"right","下一月")}</div>
    <div class="headAmount">${badge(k)}${bigAmount(it?.total)}<small>${[provider(data,k),status(it,data.today),k==="gas"&&gasThrough(data,m),k==="water"&&waterThrough(data,m)].filter(Boolean).join(" · ")}</small></div>
    <div class="segment" role="group" aria-label="明细分类">${Object.entries(tabs).map(([value,name])=>`<button aria-pressed="${tab===value}" data-do="utility:${k}:${m}:${value}">${name}</button>`).join("")}</div>
@@ -926,6 +931,7 @@ class LivingPanel extends HTMLElement{
    ${data.read_only?"":`<div class="group"><button class="entry" data-do="${electric?"provider:"+k:"accounts"}"><span>${provider(data,k)}<small>${esc(data.accounts[k])}</small></span><b>管理</b>${icon("right",16)}</button>
     ${electric?`<button class="entry" data-do="rate:${k}"><span>电费估算</span><b>${{tou:ev?"合表峰谷":"居民峰谷",flat:ev?"合表非分时":"居民非分时",off:"已关闭"}[mode]}</b>${icon("right",16)}</button>`:
     k==="gas"?(data.gas_panel?`<a class="entry" href="/hangzhou-gas">杭州燃气原始记录 ${icon("arrow",17)}</a>`:""):
+    data.yuhang_water?`<a class="entry" href="/config/integrations/integration/yuhang_water">余杭水务设置 ${icon("arrow",17)}</a>`:
     `<a class="entry" href="/config/integrations/integration/hz_living">集成设置 · 杭水登录 ${icon("arrow",17)}</a>`}</div>`}
    </div>
    <div ${tab==="daily"?"":"hidden"}>
@@ -1002,8 +1008,8 @@ class LivingPanel extends HTMLElement{
  }
  accounts(){
   const info=this.data.accounts||{}
-  const title={power:"家庭用电",charger:"充电桩",water:"杭州水务",gas:"燃气账户"}
-  this.open("账号接入",`<p class="muted">家庭用电和充电桩分别选择国网电表。点「杭州水务」登记或更换户号。</p>
+  const title={power:"家庭用电",charger:"充电桩",water:"水费户号",gas:"燃气账户"}
+  this.open("账号接入",`<p class="muted">家庭用电和充电桩分别选择国网电表。点「水费户号」登记或更换户号。余杭水务按完整户号自动匹配。</p>
    ${kinds.map(k=>`<button data-do="provider:${k}" class="entry" style="min-height:66px">
     <span class="name">${badge(k)}<b>${title[k]}</b></span>
     <span class="flex"><small>${esc(info[k])}</small>${icon("right",16)}</span></button>`).join("")}
@@ -1139,11 +1145,11 @@ class LivingPanel extends HTMLElement{
   const rows=[["账期","项目","用量","单位","费用(元)","来源","状态","缴费或到期日"]]
   for(const m of Object.keys(this.data.months).sort().reverse())for(const k of kinds){
    const it=this.data.months[m][k]
-   if(it)rows.push([m,labels[k],it.qty,units[k],it.total,it.source==="water_settled"?"已计入 "+it.settled_in+" 账单":source[it.source],{due:"待缴",paid:"已缴",unknown:"未确认"}[it.status],it.day])
+   if(it)rows.push([m,labels[k],it.qty,units[k],it.total,it.source==="water_settled"?"已计入 "+it.settled_in+" 账单":this.data.yuhang_water&&it.source==="water_bill"?"余杭水务账单":source[it.source],{due:"待缴",paid:"已缴",unknown:"未确认"}[it.status],it.day])
   }
   const a=document.createElement("a")
   a.href=URL.createObjectURL(new Blob(["\uFEFF",rows.map(r=>r.join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}))
   a.download="生活缴费-"+this.data.today+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
  }
 }
-if(!customElements.get("hz-living-panel-v230b6"))customElements.define("hz-living-panel-v230b6",LivingPanel)
+if(!customElements.get("hz-living-panel-v230b7"))customElements.define("hz-living-panel-v230b7",LivingPanel)
