@@ -20,12 +20,14 @@ from homeassistant.helpers.storage import Store
 
 from .accounts import (
     GAS_HISTORY_UPDATED,
+    TOWNGAS,
     describe,
     gas_history,
     grid_values,
     meter_entity_ids,
     refresh_sources,
     selected_gas,
+    towngas_history,
 )
 from .electricity import (
     GRID_KEYS,
@@ -48,6 +50,7 @@ from .ledger import (
     source_values,
 )
 from .water import merge_water, water_months
+from .yuhang import yuhang_snapshot
 from .water_api import WaterError, WaterSync
 
 DOMAIN = "hz_living"
@@ -309,7 +312,13 @@ class Ledger:
                 projections[kind] = project_grid(data, kind)
             if "water" in bindings:
                 labels["water"] += " · 已选实体"
-            rows, gas_browser = await gas_history(self.hass, data, gas_id, today, warnings)
+            entry = self.hass.config_entries.async_get_entry(gas_id) if gas_id else None
+            town = None
+            if entry and entry.domain == TOWNGAS:
+                rows, gas_browser = [], False
+                town = towngas_history(self.hass, data, gas_id, today, warnings)
+            else:
+                rows, gas_browser = await gas_history(self.hass, data, gas_id, today, warnings)
             for kind, binding in bindings.items():
                 name = NAMES[kind]
                 if "daily_total" in binding:
@@ -332,15 +341,26 @@ class Ledger:
                         data["auto"][key] = item
                 except ValueError:
                     warnings.append(name + "金额、用量或账期异常，请检查实体")
-            water = water_months(data)
             number = data.get("accounts", {}).get("water")
+            yuhang = None if self.water.account else yuhang_snapshot(self.hass, data, today)
+            ledger_data = data
+            if yuhang:
+                labels["water"] += " · 余杭水务"
+                ledger_data = dict(data, water_cache=data.get("yuhang", {}),
+                                   water_days={}, water_counters={})
+            water = water_months(ledger_data)
             snap = overview(
-                data, rows, today, projections.get("power"), projections.get("charger"), water
+                ledger_data, rows, today, projections.get("power"), projections.get("charger"), water,
+                towngas=town,
             )
             water_days = data.get("water_days", {}).get(number, {})
             snap["water_latest"] = max(water, default=None)
             snap["water_state"] = self.water.state if self.water.account == number else "unlinked"
             snap["water_received"] = data.get("water_received", {}).get(number)
+            snap["yuhang_water"] = bool(yuhang)
+            if yuhang:
+                snap["water_received"] = None
+                snap.update(yuhang)
             water_changed = (
                 self.snapshot.get("water_received") != snap["water_received"]
                 or self.snapshot.get("water_state", "unlinked") != snap["water_state"]
@@ -348,8 +368,9 @@ class Ledger:
                 or self.snapshot.get("water_checks", {}) != snap["water_checks"]
                 or (receipt and (receipt["added"] or receipt["updated"]))
             )
+            snap["towngas"] = town is not None
             snap["gas_panel"] = bool(
-                gas_id and frontend.async_panel_exists(self.hass, "hangzhou-gas")
+                gas_id and town is None and frontend.async_panel_exists(self.hass, "hangzhou-gas")
             )
             if data != self.data:
                 await self.disk.async_save(data)
@@ -514,10 +535,10 @@ async def register_panel(hass, shared):
     await panel_custom.async_register_panel(
         hass,
         frontend_url_path=PATH,
-        webcomponent_name="hz-living-panel-v230b6",
+        webcomponent_name="hz-living-panel-v230b10",
         sidebar_title="生活缴费",
         sidebar_icon="mdi:receipt-text-outline",
-        module_url=URL + "?v=2.3.0b6",
+        module_url=URL + "?v=2.3.0b10",
         require_admin=not shared,
     )
 

@@ -20,7 +20,7 @@
           "charger": "EV charging · Separate meter",
           "water": "Water account number",
           "water_login": "Sign in to Hangzhou Water",
-          "gas": "Hangzhou gas account",
+          "gas": "Gas account",
           "viewers": "Viewing access"
         }
       },
@@ -55,8 +55,8 @@
         }
       },
       "gas": {
-        "title": "Hangzhou gas",
-        "description": "Select an existing account or add one through Hangzhou Ranqi.",
+        "title": "Gas account",
+        "description": "Select an existing Hangzhou Ranqi or TownGas account. Set up TownGas in Devices & services first.",
         "data": {
           "gas_id": "Gas account"
         }
@@ -70,8 +70,8 @@
         }
       },
       "water": {
-        "title": "Hangzhou water",
-        "description": "Current registration ({status}). Enter the water account number linked to your Hangzhou Water account. Then choose Sign in to Hangzhou Water to sync bills. You can also link water sensors or add bills manually.",
+        "title": "Water account",
+        "description": "Current registration ({status}). Enter your full water account number. Yuhang Water uses the matching local integration. For Hangzhou Water, choose Sign in to Hangzhou Water. You can also link water sensors or add bills manually.",
         "data": {
           "water_number": "Water account number",
           "clear": "Remove the local account number"

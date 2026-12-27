@@ -7,9 +7,11 @@ from homeassistant.helpers import entity_registry as er
 
 from .electricity import GRID_KEYS, METER_KEYS
 from .ledger import gas_records
+from .towngas import project_towngas
 
 POWER = "state_grid"
 GAS = "hangzhou_ranqi"
+TOWNGAS = "hztowngas"
 GAS_HISTORY_UPDATED = GAS + "_history_updated"
 _LOGGER = logging.getLogger(__name__)
 REFRESH_TIMEOUT = 60
@@ -44,6 +46,10 @@ async def _refresh_grid(hass):
 
 async def _refresh_gas(hass, entry_id):
     """Use the selected account's regular query, without forcing a full backfill."""
+    entry = hass.config_entries.async_get_entry(entry_id)
+    if entry and entry.domain == TOWNGAS:
+        # Read the local history entities. The provider schedules its own cloud refresh.
+        return "local"
     coordinator = hass.data.get(GAS, {}).get(entry_id)
     # The independent browser pushes its own readings. Querying the offline
     # direct endpoint cannot make the browser sync, and may prompt for login.
@@ -116,7 +122,27 @@ def gas_entries(hass):
         e.entry_id: masked(e.data.get("user_number"))
         for e in hass.config_entries.async_entries(GAS)
         if e.data.get("user_number")
+    } | {
+        e.entry_id: "港华燃气 · " + masked(e.data.get("subs_code"))
+        for e in hass.config_entries.async_entries(TOWNGAS)
     }
+
+
+def towngas_history(hass, data, entry_id, today, warnings):
+    registry = er.async_get(hass)
+    history = bills = None
+    for entity in er.async_entries_for_config_entry(registry, entry_id):
+        if entity.disabled_by or entity.platform != TOWNGAS:
+            continue
+        state = hass.states.get(entity.entity_id)
+        if not state or state.state in ("unavailable", "unknown"):
+            continue
+        if entity.unique_id.endswith("_nb_daily_usage"):
+            history = state.attributes.get("historyDailyUsage")
+        elif entity.unique_id.endswith("_bill_history"):
+            bills = state.attributes.get("bills")
+    cache = data.setdefault("towngas_cache", {}).setdefault(entry_id, {})
+    return project_towngas(cache, history, bills, today, warnings)
 
 
 def daily_gas(hass, entry_id):
