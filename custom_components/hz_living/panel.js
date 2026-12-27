@@ -4,7 +4,8 @@ const brief={...labels,power:"家用电",charger:"充电桩"}
 const kinds=Object.keys(labels)
 const providers={power:"国家电网",charger:"国家电网",water:"杭州水务",gas:"杭州燃气"}
 const units={power:"kWh",charger:"kWh",water:"m³",gas:"m³"}
-const source={estimate:"估算",daily:"日费合计",grid:"国网账单",water_bill:"杭水账单",water_meter:"用水量",meter:"仅用量",manual:"已录入",entity:"账单实体",live:"月累计"}
+const provider=(data,k)=>k==="gas"&&data.towngas?"港华燃气":providers[k]
+const source={towngas:"港华账单",estimate:"估算",daily:"日费合计",grid:"国网账单",water_bill:"杭水账单",water_meter:"用水量",meter:"仅用量",manual:"已录入",entity:"账单实体",live:"月累计"}
 const icons={
  down:"m6 9 6 6 6-6",check:"m5 13 5 5 10-12",
  person:"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM15 9a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM5 19c1-6 13-6 14 0",
@@ -244,7 +245,7 @@ dialog{width:100%;border-radius:25px 25px 0 0;margin:auto auto 0;max-height:93dv
 @container(max-width:365px){.calTop h2{font-size:17px}.calTop .link,.calPeriod{font-size:13px;gap:2px}}
 @container(max-width:540px){.sheetBody .segment{top:70px}.chapter{margin-top:12px}.calFoot{font-size:12px}.group .rowBody{gap:7px}.group .eventRow{gap:9px}.sheetBody .group .entry{gap:5px}}
 `
-const flowText={"step": {"init": {"title": "生活缴费 · 账号接入", "menu_options": {"power": "家庭用电 · 国家电网", "charger": "充电桩 · 独立电表", "water": "水费 · 杭州水务户号", "gas": "燃气 · 杭州燃气账户"}}, "power": {"title": "登录国家电网", "description": "使用网上国网的登录手机号和密码。由本机 state_grid 社区集成验证并保存登录摘要。请在可信网络中操作，电表同步后可设置家庭和充电桩电表。", "data": {"phone": "网上国网手机号", "password": "网上国网密码"}}, "sms": {"title": "国网新设备验证", "description": "请输入国网发送的短信验证码。", "data": {"verification_code": "6 位验证码"}}, "meter": {"title": "分配国网电表", "description": "按户号尾号和本月用量核对。共用家庭电表时，充电桩选「不使用国网电表」。未选用的旧表自动快照会清除，手工记录保留。选择电表会替代该项自选实体。", "data": {"meter": "家庭用电", "charger_meter": "充电桩"}}, "gas": {"title": "杭州燃气账户", "description": "选择现有账户或添加新账户。此处只设置生活缴费使用的账户，原燃气集成保留。", "data": {"gas_id": "燃气账户"}}, "new_gas": {"title": "添加杭州燃气账户", "description": "将通过本机杭州燃气集成核验户号和地址，并在 HA 中添加该账户。", "data": {"user_number": "燃气用户编号", "address": "燃气账单上的用气地址"}}, "water": {"title": "杭州水务", "description": "当前{status}。请填写杭水网上营业厅的缴费户号。直连请在「设置 → 设备与服务 → 杭州生活缴费 → 配置 → 杭水登录」中操作。也可绑定水费实体或手工记账。", "data": {"water_number": "水费缴费户号", "clear": "取消本地户号登记"}}}, "error": {"invalid_phone": "请填写 11 位手机号", "invalid_auth": "账户信息验证失败，请核对输入", "cannot_connect": "暂时无法连接服务商", "invalid_water": "请输入 5 至 32 位的水费户号，可包含字母、数字和连字符", "invalid_verification_code": "验证码未通过，请重新登录", "rk001_rate_limit": "国网登录次数受限，请稍后再试", "grid_login": "国网未能完成登录，请先在网上国网核对账户和安全验证", "duplicate_meter": "两项不能选同一块电表。共表时只选家庭用电即可。"}, "abort": {"not_ready": "请等生活缴费启动完成再打开", "syncing": "国网电表尚未同步。同步完成后请重新打开账号接入，分配家庭与充电桩电表。", "conflict": "账本已更新，请重新打开配置", "provider_busy": "已有该账户或登录流程失效，请重新打开配置", "missing_provider": "请先安装对应的国家电网或杭州燃气集成", "duplicate_source": "已有自选实体使用了同一电表。请先在「自选水电实体」中调整。"}}
+const flowText={"step": {"init": {"title": "生活缴费 · 账号接入", "menu_options": {"power": "家庭用电 · 国家电网", "charger": "充电桩 · 独立电表", "water": "水费 · 杭州水务户号", "gas": "燃气 · 杭州燃气或港华燃气"}}, "power": {"title": "登录国家电网", "description": "使用网上国网的登录手机号和密码。由本机 state_grid 社区集成验证并保存登录摘要。请在可信网络中操作，电表同步后可设置家庭和充电桩电表。", "data": {"phone": "网上国网手机号", "password": "网上国网密码"}}, "sms": {"title": "国网新设备验证", "description": "请输入国网发送的短信验证码。", "data": {"verification_code": "6 位验证码"}}, "meter": {"title": "分配国网电表", "description": "按户号尾号和本月用量核对。共用家庭电表时，充电桩选「不使用国网电表」。未选用的旧表自动快照会清除，手工记录保留。选择电表会替代该项自选实体。", "data": {"meter": "家庭用电", "charger_meter": "充电桩"}}, "gas": {"title": "燃气账户", "description": "选择已有的杭州燃气或港华燃气账户。新增港华账户请先在设备与服务中配置港华燃气。", "data": {"gas_id": "燃气账户"}}, "new_gas": {"title": "添加杭州燃气账户", "description": "将通过本机杭州燃气集成核验户号和地址，并在 HA 中添加该账户。", "data": {"user_number": "燃气用户编号", "address": "燃气账单上的用气地址"}}, "water": {"title": "杭州水务", "description": "当前{status}。请填写杭水网上营业厅的缴费户号。直连请在「设置 → 设备与服务 → 杭州生活缴费 → 配置 → 杭水登录」中操作。也可绑定水费实体或手工记账。", "data": {"water_number": "水费缴费户号", "clear": "取消本地户号登记"}}}, "error": {"invalid_phone": "请填写 11 位手机号", "invalid_auth": "账户信息验证失败，请核对输入", "cannot_connect": "暂时无法连接服务商", "invalid_water": "请输入 5 至 32 位的水费户号，可包含字母、数字和连字符", "invalid_verification_code": "验证码未通过，请重新登录", "rk001_rate_limit": "国网登录次数受限，请稍后再试", "grid_login": "国网未能完成登录，请先在网上国网核对账户和安全验证", "duplicate_meter": "两项不能选同一块电表。共表时只选家庭用电即可。"}, "abort": {"not_ready": "请等生活缴费启动完成再打开", "syncing": "国网电表尚未同步。同步完成后请重新打开账号接入，分配家庭与充电桩电表。", "conflict": "账本已更新，请重新打开配置", "provider_busy": "已有该账户或登录流程失效，请重新打开配置", "missing_provider": "请先安装对应的国家电网或杭州燃气集成", "duplicate_source": "已有自选实体使用了同一电表。请先在「自选水电实体」中调整。"}}
 const colors=k=>`--c:var(--${k})`
 const dot=k=>`<i class="dot" style="${colors(k)}" aria-hidden="true"></i>`
 const badge=k=>`<span class="badge ${k}">${icon(k,24)}</span>`
@@ -418,7 +419,7 @@ function monthCard(data,m){
     const usage=k==="water"&&(item?.qty==null||waterEstimate)?waterUsage(data,m):null
     const through=waterEstimate&&usage?"截至 "+usage.last:k==="gas"?gasThrough(data,m):k==="water"?waterThrough(data,m,true):""
     const note=usage&&through?through.replace("已同步至 ","账单至 "):through||s
-    const detail=usage?usage.count+" 天 · "+usage.qty:item?.qty!=null?quantity(k,item.qty):through&&k==="water"?s:providers[k]
+    const detail=usage?usage.count+" 天 · "+usage.qty:item?.qty!=null?quantity(k,item.qty):through&&k==="water"?s:provider(data,k)
     return `<button class="utility" data-do="utility:${k}" aria-label="查看${labels[k]}明细${through?"，"+through:""}">
      ${badge(k)}<span class="rowBody"><span><b>${labels[k]}</b>${through&&(k!=="water"||item?.qty!=null)?`<small class="itemStatus">${s}</small>`:""}<small>${detail}</small></span>
      <span class="num"><b>${yuan(item?.total)}</b><small class="through">${note}</small></span>${icon("right",17)}</span></button>`
@@ -849,7 +850,7 @@ class LivingPanel extends HTMLElement{
    <h3>水费估算</h3><p class="note">按已取得的日用水量和杭州居民阶梯水价估算，含污水处理费。全年前 216 m³ 每方 2.90 元，超过 216 至 300 m³ 的部分每方 3.85 元，超过 300 m³ 的部分每方 6.70 元。缺报天数不补算，出账后月费用采用杭水账单。</p>
    <h3>电费核对</h3><p class="note">日历按每日用量和电价估算。国网出账后，月费用采用账单金额。日费齐全时，账单差额为国网账单减去日费小计。读数精度或计费方式可能造成差异。日费不全时只显示覆盖天数，不把缺报记成零元。</p>
    <h3>实际缴费</h3><p class="note">按已登记的缴费日期显示各项付款，账期仍归原月。绿点表示已缴，橙点表示到期。日均只计算有金额的日期，含零元。</p>
-   <h3>价格</h3><p class="note">家庭用电与独立报装的充电桩分别估算。燃气按杭州居民阶梯价计算，年度前 276 m³ 每方 3.10 元，之后到 1280 m³ 每方 3.72 元，超出部分每方 4.65 元。历史缺报、特殊户型或优惠会影响结果，以供应商结算为准。</p>
+   <h3>价格</h3><p class="note">家庭用电与独立报装的充电桩分别估算。港华燃气使用每日用量和对应单价估算，出账后采用港华账单。杭州燃气按杭州居民阶梯价计算，年度前 276 m³ 每方 3.10 元，之后到 1280 m³ 每方 3.72 元，超出部分每方 4.65 元。历史缺报、特殊户型或优惠会影响结果，以供应商结算为准。</p>
    ${this.data?.read_only?"":`<button class="link" data-do="rate">电价设置 ${icon("right",16)}</button>`}</div>`)
  }
  rate(k){
@@ -889,7 +890,7 @@ class LivingPanel extends HTMLElement{
    ...(usage?[[usage.count+" 天用量小计",usage.qty]]:[]),
    ["用量截至",k==="gas"?null:usage?.last||it?.last||null],
    ["日费估算单价",usage?.rate],
-   ["估算依据",it?.source==="estimate"?electric?(ev?"居民合表":"居民阶梯")+(mode==="tou"?"峰谷价":"非分时价"):k==="gas"?"杭州居民阶梯价":null:null],
+   ["估算依据",it?.source==="estimate"?electric?(ev?"居民合表":"居民阶梯")+(mode==="tou"?"峰谷价":"非分时价"):k==="gas"?(data.towngas?"港华每日用量与单价":"杭州居民阶梯价"):null:null],
    ["缴费状态",manual||it?.source==="water_bill"&&it.status!=="unknown"?status(it,data.today):null],
    [it?.status==="due"?"到期日":"缴费日",it?.day],
    ["上月费用",prev!=null?yuan(prev):null],
@@ -904,7 +905,7 @@ class LivingPanel extends HTMLElement{
   ]
   const emptyText=k==="water"?"本账期尚未收到水费账单。可在集成设置中选择「配置 → 杭水登录」，也可绑定 HA 实体或手工记账。":ev&&!data.active_sources?.includes(k)?"可选择独立报装的国网充电桩电表。充电桩接在家庭电表下时，只计家庭电费即可。":"本月未收到这一项目的账单或读数。"
   this.open(labels[k]+"明细",`<div class="sheetNav">${btn("utility:"+k+":"+shift(m,-1)+":"+tab,"left","上一月")}<b>${periodLabel(m)}</b>${btn("utility:"+k+":"+shift(m,1)+":"+tab,"right","下一月")}</div>
-   <div class="headAmount">${badge(k)}${bigAmount(it?.total)}<small>${[providers[k],status(it,data.today),k==="gas"&&gasThrough(data,m),k==="water"&&waterThrough(data,m)].filter(Boolean).join(" · ")}</small></div>
+   <div class="headAmount">${badge(k)}${bigAmount(it?.total)}<small>${[provider(data,k),status(it,data.today),k==="gas"&&gasThrough(data,m),k==="water"&&waterThrough(data,m)].filter(Boolean).join(" · ")}</small></div>
    <div class="segment" role="group" aria-label="明细分类">${Object.entries(tabs).map(([value,name])=>`<button aria-pressed="${tab===value}" data-do="utility:${k}:${m}:${value}">${name}</button>`).join("")}</div>
    <div ${tab==="summary"?"":"hidden"}>
    <div class="actions">${data.read_only?"":`<button data-do="edit:${k}:${m}">${icon("edit",16)} ${manual?"编辑账单":"记录账单"}</button>`}
@@ -922,7 +923,7 @@ class LivingPanel extends HTMLElement{
    ${annual!=null&&!ev?`<div class="group tier"><div class="spread"><b>年度用量 · 第${"一二三"[stage]}档</b><small>${quantity(k,annual)}</small></div>
     <div class="meterTrack" style="${colors(k)}"><div style="width:${threshold?Math.min(100,annual/threshold*100):100}%"></div></div>
     <small>${threshold?"距下一档 "+fmt(threshold-annual)+" "+unit:"已到最高档"} · 按已采集数据</small></div>`:""}
-   ${data.read_only?"":`<div class="group"><button class="entry" data-do="${electric?"provider:"+k:"accounts"}"><span>${providers[k]}<small>${esc(data.accounts[k])}</small></span><b>管理</b>${icon("right",16)}</button>
+   ${data.read_only?"":`<div class="group"><button class="entry" data-do="${electric?"provider:"+k:"accounts"}"><span>${provider(data,k)}<small>${esc(data.accounts[k])}</small></span><b>管理</b>${icon("right",16)}</button>
     ${electric?`<button class="entry" data-do="rate:${k}"><span>电费估算</span><b>${{tou:ev?"合表峰谷":"居民峰谷",flat:ev?"合表非分时":"居民非分时",off:"已关闭"}[mode]}</b>${icon("right",16)}</button>`:
     k==="gas"?(data.gas_panel?`<a class="entry" href="/hangzhou-gas">杭州燃气原始记录 ${icon("arrow",17)}</a>`:""):
     `<a class="entry" href="/config/integrations/integration/hz_living">集成设置 · 杭水登录 ${icon("arrow",17)}</a>`}</div>`}
@@ -1001,7 +1002,7 @@ class LivingPanel extends HTMLElement{
  }
  accounts(){
   const info=this.data.accounts||{}
-  const title={power:"家庭用电",charger:"充电桩",water:"杭州水务",gas:"杭州燃气"}
+  const title={power:"家庭用电",charger:"充电桩",water:"杭州水务",gas:"燃气账户"}
   this.open("账号接入",`<p class="muted">家庭用电和充电桩分别选择国网电表。点「杭州水务」登记或更换户号。</p>
    ${kinds.map(k=>`<button data-do="provider:${k}" class="entry" style="min-height:66px">
     <span class="name">${badge(k)}<b>${title[k]}</b></span>

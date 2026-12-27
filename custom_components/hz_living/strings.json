@@ -20,7 +20,7 @@
           "charger": "EV charging · Separate meter",
           "water": "Water account number",
           "water_login": "Sign in to Hangzhou Water",
-          "gas": "Hangzhou gas account",
+          "gas": "Gas account",
           "viewers": "Viewing access"
         }
       },
@@ -55,8 +55,8 @@
         }
       },
       "gas": {
-        "title": "Hangzhou gas",
-        "description": "Select an existing account or add one through Hangzhou Ranqi.",
+        "title": "Gas account",
+        "description": "Select an existing Hangzhou Ranqi or TownGas account. Set up TownGas in Devices & services first.",
         "data": {
           "gas_id": "Gas account"
         }

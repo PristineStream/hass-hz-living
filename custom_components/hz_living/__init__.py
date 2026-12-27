@@ -20,12 +20,14 @@ from homeassistant.helpers.storage import Store
 
 from .accounts import (
     GAS_HISTORY_UPDATED,
+    TOWNGAS,
     describe,
     gas_history,
     grid_values,
     meter_entity_ids,
     refresh_sources,
     selected_gas,
+    towngas_history,
 )
 from .electricity import (
     GRID_KEYS,
@@ -309,7 +311,13 @@ class Ledger:
                 projections[kind] = project_grid(data, kind)
             if "water" in bindings:
                 labels["water"] += " · 已选实体"
-            rows, gas_browser = await gas_history(self.hass, data, gas_id, today, warnings)
+            entry = self.hass.config_entries.async_get_entry(gas_id) if gas_id else None
+            town = None
+            if entry and entry.domain == TOWNGAS:
+                rows, gas_browser = [], False
+                town = towngas_history(self.hass, data, gas_id, today, warnings)
+            else:
+                rows, gas_browser = await gas_history(self.hass, data, gas_id, today, warnings)
             for kind, binding in bindings.items():
                 name = NAMES[kind]
                 if "daily_total" in binding:
@@ -335,7 +343,8 @@ class Ledger:
             water = water_months(data)
             number = data.get("accounts", {}).get("water")
             snap = overview(
-                data, rows, today, projections.get("power"), projections.get("charger"), water
+                data, rows, today, projections.get("power"), projections.get("charger"), water,
+                towngas=town,
             )
             water_days = data.get("water_days", {}).get(number, {})
             snap["water_latest"] = max(water, default=None)
@@ -348,8 +357,9 @@ class Ledger:
                 or self.snapshot.get("water_checks", {}) != snap["water_checks"]
                 or (receipt and (receipt["added"] or receipt["updated"]))
             )
+            snap["towngas"] = town is not None
             snap["gas_panel"] = bool(
-                gas_id and frontend.async_panel_exists(self.hass, "hangzhou-gas")
+                gas_id and town is None and frontend.async_panel_exists(self.hass, "hangzhou-gas")
             )
             if data != self.data:
                 await self.disk.async_save(data)

@@ -274,8 +274,11 @@ def water_checks(store, statements, estimates):
     return checks, settled
 
 
-def overview(store, rows, today, grid=None, charger=None, water=None):
-    days, gas = project(rows, today)
+def overview(store, rows, today, grid=None, charger=None, water=None, *, towngas=None):
+    if towngas is None:
+        days, gas = project(rows, today)
+    else:
+        days, gas, gas_bills = towngas
     calendar = {day: {"gas": dict(row, source="estimate")} for day, row in days.items()}
     measured = dict(water_estimates(store, water or {}, today))
     checks, settled = water_checks(store, water or {}, measured)
@@ -290,11 +293,13 @@ def overview(store, rows, today, grid=None, charger=None, water=None):
                 "status": "unknown",
                 "day": None,
                 "source": "estimate",
-                "annual": g["annual"],
+                "annual": g.get("annual"),
                 "last": g["last"],
             }
         }
     meters = {"power": grid, "charger": charger}
+    if towngas is not None:
+        meters["gas"] = ({}, gas_bills)
     for kind, projection in meters.items():
         if projection is None:
             continue
@@ -314,7 +319,10 @@ def overview(store, rows, today, grid=None, charger=None, water=None):
             # A hand correction replaces a known estimate by its delta.
             # Never replace a full month with only the visible part of a rolling window.
             summary = months.get(d[:7], {}).get(kind)
-            if layer == "daily" and summary and summary.get("source") == "estimate":
+            if (
+                layer == "daily" and summary and summary.get("source") == "estimate"
+                and summary.get("total") is not None
+            ):
                 old = row.get("total")
                 after_cutoff = summary.get("last") and d > summary["last"]
                 if after_cutoff:
@@ -353,7 +361,8 @@ def overview(store, rows, today, grid=None, charger=None, water=None):
         item = months.setdefault(m, {}).setdefault(
             kind, {"qty": None, "total": None, "status": "unknown", "day": None, "source": "daily"}
         )
-        if group["costs"] and item["total"] is None:
+        incomplete = kind == "gas" and gas.get(m, {}).get("unpriced")
+        if group["costs"] and item["total"] is None and not incomplete:
             item["total"] = money(group["total"])
             item["source"] = "estimate" if group["estimated"] else "daily"
         elif not group["costs"] and "settled_in" in group:

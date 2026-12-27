@@ -1,7 +1,7 @@
 {
   "domain": "hz_living",
   "name": "杭州生活缴费",
-  "after_dependencies": ["hangzhou_ranqi", "state_grid"],
+  "after_dependencies": ["hangzhou_ranqi", "hztowngas", "state_grid"],
   "categories": ["energy.meters_monitoring", "energy.ev_charging", "water.meters_leak_detection"],
   "codeowners": ["@PristineStream"],
   "config_flow": true,
