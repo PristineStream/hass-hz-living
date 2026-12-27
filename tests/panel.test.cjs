@@ -690,3 +690,26 @@ test("Yuhang backfill reports records and months separately from daily water",as
   await panel.waterHistory()
   assert.match(note,/返回 4 条，有效 3 个月（2026-06 至 2026-08），新增 2 个月/)
 })
+
+test("payment calendar separates dated payments, readings and undated statements",()=>{
+ const data={today:"2026-12-27",calendar:{},months:{
+  "2026-11":{gas:{total:7,status:"paid",source:"towngas",day:"2026-12-02"}},
+  "2026-12":{water:{source:"water_bill",status:"paid",reading_day:"2026-12-02",total:0},
+    power:{source:"grid",status:"unknown",total:50},
+    gas:{source:"estimate",total:4}}}}
+ const day=dayView(data,"2026-12-02","all",true)
+ assert.equal(day.total,7)
+ assert.equal(day.statements.length,1)
+ assert.equal(dayView(data,"2026-12-02","water",true).total,null)
+ const html=calendar(data,"2026-12","all",true)
+ assert.match(html,/水费抄表 ¥0.00/)
+ assert.match(html,/家庭电费 · 缴费状态未知/)
+ assert.match(html,/暂无正式账单，不计入实缴/)
+ const panel=Object.create(LivingPanel.prototype)
+ let sheet
+ Object.assign(panel,{data,open:(_,body)=>{sheet=body}})
+ panel.daySheet("2026-12-02","water","paid")
+ assert.match(sheet,/水费抄表/)
+ assert.match(sheet,/不计入实缴/)
+ assert.match(sheet,/utility:water:2026-12/)
+})

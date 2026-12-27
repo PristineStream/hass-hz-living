@@ -60,3 +60,11 @@ class TownGasTest(unittest.TestCase):
         self.assertEqual(self.snapshot([zero], [])["subtotal"], 0)
         snap = self.snapshot([dict(DAY, unit_price_cny_per_m3=None)], [])
         self.assertIsNone(snap["subtotal"])
+
+    def test_reading_is_not_payment_or_late_fee(self):
+        bill = dict(BILL, curr_record_date="2026-04-01", late_fee_date="2026-05-01")
+        row = self.snapshot([], [bill])["months"]["2026-04"]["gas"]
+        self.assertEqual(row["reading_day"], "2026-04-01")
+        self.assertIsNone(row["day"])
+        self.assertNotIn("reading_day", self.snapshot([], [dict(bill, curr_record_date="2027-01-01")])
+                         ["months"]["2026-04"]["gas"])

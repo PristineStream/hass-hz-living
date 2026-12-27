@@ -55,7 +55,7 @@ class YuhangTests(unittest.TestCase):
         def run():
             return import_yuhang_history(self.data, "001234", items, date(2026, 11, 28))
         self.assertEqual(run(), dict(provider="yuhang", records=9, months=3, added=2,
-                                     updated=0, first="2026-08", latest="2026-10"))
+                                     updated=0, date_columns=[], readings=0, payments=0, first="2026-08", latest="2026-10"))
         self.assertEqual(run()["added"], 0)
         bills = self.data["yuhang"]["001234"]
         self.assertEqual(bills["2026-10"]["total"], 14.25)
@@ -64,3 +64,21 @@ class YuhangTests(unittest.TestCase):
         self.data["accounts"]["water"] = "991234"
         with self.assertRaises(ValueError):
             run()
+
+    def test_enrich_existing_without_treating_posting_as_payment(self):
+        from water import import_yuhang_history
+        self.sync()
+        row = dict(zdyf="2026-10", hjje="14.25元", ysl="5吨", xzbz="交清",
+                   bccb="2026-10-02", xzrq="2026-10-06")
+        def run(**extra):
+            return import_yuhang_history(self.data, "001234", [dict(row, **extra)], date(2026, 11, 28))
+        self.assertEqual(run()["updated"], 1)
+        self.assertEqual(run()["updated"], 0)
+        self.assertEqual(run(payDate="2026-12-01")["payments"], 0)
+        self.assertEqual(run(jfrq="2026-10-20", jfsj="2026-10-18")["payments"], 0)
+        self.assertEqual(run(hjje="15", jfrq="2026-11-02")["updated"], 0)
+        self.assertEqual(run(jfrq="2026-11-02")["updated"], 1)
+        self.sync()
+        old = self.data["yuhang"]["001234"]["2026-10"]
+        self.assertEqual(old["day"], "2026-11-02")
+        self.assertEqual(old["reading_day"], "2026-10-02")
