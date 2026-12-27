@@ -61,13 +61,6 @@ def statements(rows, today):
             "day": None,
             "status": {"paid": "paid", "unpaid": "due"}.get(str(row.get("status")), "unknown"),
         }
-        # hztowngas exposes the current meter reading, not the time of payment.
-        try:
-            reading = date.fromisoformat(str(row.get("curr_record_date")))
-        except ValueError:
-            continue
-        if 2000 <= reading.year and reading <= today:
-            bills[period]["reading_day"] = reading.isoformat()
     return bills
 
 
