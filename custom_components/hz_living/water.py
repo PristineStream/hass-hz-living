@@ -226,6 +226,31 @@ def yuhang_entry(hass, data):
     return matches[0] if len(matches) == 1 else None
 
 
+def _bill_date(value, today):
+    try:
+        parsed = _portal_date(value)
+        return parsed.isoformat() if parsed <= today else None
+    except ValueError:
+        return None
+
+
+def _yuhang_dates(item, status, today):
+    """A meter reading, posting or write-off is not proof of payment."""
+    result = {}
+    reading = _bill_date(item.get("bccb"), today)
+    if reading:
+        result["reading_day"] = reading
+    if status == "paid":
+        dates = {_bill_date(item.get(k), today) for k in
+                 ("paymentDate", "payDate", "payTime", "jfrq", "jfsj", "缴费日期", "缴费时间")}
+        dates.discard(None)
+        if len(dates) == 1:
+            paid = dates.pop()
+            if not reading or paid >= reading:
+                result["day"] = paid
+    return result
+
+
 def yuhang_snapshot(hass, data, today):
     """Keep the current provider statement independent of historical imports."""
     entry = yuhang_entry(hass, data)
@@ -253,14 +278,19 @@ def yuhang_snapshot(hass, data, today):
         }
         # Keep provider histories separate, even if the two utilities use identical IDs.
         cache = data.setdefault("yuhang", {})
+        old = cache.get(number, {}).get(row["month"], {})
         merge_water({"accounts": data["accounts"], "water_cache": cache}, number, [row], today)
+        current = cache[number][row["month"]]
+        reading = _bill_date(values.get("reading_date"), today) or old.get("reading_day")
+        if reading:
+            current["reading_day"] = reading
     except (ValueError, ArithmeticError):
         return {"water_state": "failed"}
     return dict(result, water_state="ready")
 
 
 def import_yuhang_history(data, number, items, today):
-    """Backfill only missing months. Never persist the portal's raw records."""
+    """Add missing bills and dates without replacing recorded amounts or exposing raw rows."""
     if not isinstance(items, list) or number != data.get("accounts", {}).get("water"):
         raise ValueError("余杭水务返回异常或户号已变更")
     cache = data.setdefault("yuhang", {}).get(number, {})
@@ -282,6 +312,7 @@ def import_yuhang_history(data, number, items, today):
             blocked.add(month)
             continue
         bill = {"total": total, "qty": qty, "status": status, "day": None}
+        bill.update(_yuhang_dates(item, status, today))
         if month in valid and valid[month] != bill:
             blocked.add(month)
         valid[month] = bill
@@ -289,6 +320,22 @@ def import_yuhang_history(data, number, items, today):
     missing = [month for month in months if month not in cache]
     if missing:
         data["yuhang"].setdefault(number, {}).update({m: valid[m] for m in missing})
+    updated = 0
+    for month in set(months) - set(missing):
+        old, new = cache[month], valid[month]
+        if any(old.get(k) != new.get(k) for k in ("total", "qty", "status")):
+            continue
+        patch = {k: new[k] for k in ("day", "reading_day") if new.get(k) and not old.get(k)}
+        if patch:
+            old.update(patch)
+            updated += 1
+    # Report only date column names to the requesting admin, never raw values.
+    columns = sorted({key for item in items if isinstance(item, dict)
+                      for key, value in item.items()
+                      if isinstance(key, str) and re.fullmatch(r"[a-zA-Z_]{2,32}", key)
+                      and isinstance(value, str) and re.match(r"20[0-9]{2}-[01][0-9]-[0-3][0-9]", value)})
     return {"provider": "yuhang", "records": len(items), "months": len(months),
-            "added": len(missing), "updated": 0,
+            "added": len(missing), "updated": updated, "date_columns": columns,
+            "payments": sum(bool(valid[m]["day"]) for m in months),
+            "readings": sum(bool(valid[m].get("reading_day")) for m in months),
             "first": months[0] if months else None, "latest": months[-1] if months else None}

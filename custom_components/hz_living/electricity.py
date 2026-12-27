@@ -151,6 +151,30 @@ def _cache_days(days, rows, today, *, graph=False, period=None):
         days[key] = fields
 
 
+def _grid_dates(item, bill, today):
+    """Use explicit dates only. A billing month or usage day cannot date a payment."""
+    if item.get("source") != "grid" or item.get("total") is None:
+        return
+    for field, keys in (("issued_day", ("billDate", "issueDate")),
+                        ("reading_day", ("meterReadDate", "meterReadingDate")),
+                        ("day", ("paymentDate", "payDate", "payTime"))):
+        dates = set()
+        for key in keys:
+            raw = str(bill.get(key, "")).strip()
+            if re.fullmatch(r"20[0-9]{2}-[0-9]{2}-[0-9]{2}([ T][0-9:]+)?", raw):
+                raw = raw[:10].replace("-", "")
+            dt = _valid_date(raw)
+            if dt and dt <= today:
+                dates.add(dt.isoformat())
+        if len(dates) != 1:
+            continue
+        if field == "day":
+            if str(bill.get("payStatus", "")).lower() not in ("paid", "已缴费", "已缴", "已结清"):
+                continue
+            item["status"] = "paid"
+        item[field] = dates.pop()
+
+
 def update_grid(store, values, today, kind="power"):
     """Cache only numeric fields. No account number, addresses or raw provider JSON."""
     history = store.setdefault(GRID_KEYS[kind], {"days": {}, "months": {}, "bases": {}})
@@ -174,6 +198,7 @@ def update_grid(store, values, today, kind="power"):
             item = {}
         item.update({k: v for k, v in dict(**fields, total=total).items() if v is not None})
         item["source"] = "grid" if item.get("total") is not None else "meter"
+        _grid_dates(item, row, today)
         history["months"][month] = item
         item.pop("last", None)
 
@@ -188,6 +213,7 @@ def update_grid(store, values, today, kind="power"):
         period = first.isoformat()[:7]
         if period < current:
             _cache_days(history["days"], bill.get("daily_ele"), today, period=period)
+            _grid_dates(history["months"].get(period, {}), bill, today)
 
     # The latest daily sample can still belong to last month on the 1st.
     latest = str(values.get("daily_lasted_date") or "")[:10]

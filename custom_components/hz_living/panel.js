@@ -146,7 +146,7 @@ section{background:var(--card);border-radius:var(--round);padding:var(--pad);box
 .cell .cost{font-size:clamp(13px,1.25cqw,16px);line-height:1.25;letter-spacing:-.015em;font-weight:590;max-width:100%;overflow-wrap:anywhere}
 .cell .cost.big{font-size:12px}.cell .cost.missing{color:var(--faint);font-weight:400}.cell .cost.zero{color:var(--sub);font-weight:400}
 .mix{height:5px;display:flex;gap:1px;border-radius:9px;overflow:hidden;max-width:85%;margin-top:1px}.mix i{min-width:3px;background:var(--c)}
-.eventDot{display:flex;gap:3px;position:absolute;top:3px;left:calc(100% + 1px)}.eventDot i{width:6px;height:6px;border-radius:50%;background:var(--orange)}.eventDot i.paid{background:var(--green)}
+.eventDot{display:flex;gap:3px;position:absolute;top:3px;left:calc(100% + 1px)}.eventDot i{width:6px;height:6px;border-radius:50%;background:var(--orange)}.eventDot i.paid{background:var(--green)}.eventDot i.statement{background:var(--blue)}.statementMark{font-size:11px;color:var(--blue);font-weight:600}
 .calInfo{border-top:1px solid var(--hair);padding-top:19px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
 .calInfo>div{text-align:center;min-width:0}.calInfo>div+div{border-left:1px solid var(--hair)}
 .calInfo b{display:block;font-size:21px;letter-spacing:-.025em;margin-top:4px;overflow-wrap:anywhere}.calInfo small{white-space:normal}
@@ -261,14 +261,42 @@ const centsSum=arr=>arr.length?arr.reduce((n,x)=>n+Math.round(x*100),0)/100:null
 const round=n=>Math.round(n*100)/100
 const status=(it,today)=>it?.status==="paid"?"已缴":it?.status==="due"?(it.day&&it.day<today?"逾期":"待缴"):it?.source==="water_bill"?"已出账":it?.source==="water_settled"?`已计入 ${Number(it.settled_in.slice(5))} 月账单`:it?.qty!=null&&it.total==null?"仅用量":source[it?.source]||"暂无账单"
 const pairs=rows=>`<dl>${rows.filter(([,v])=>v!=null).map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>`
+// A reading is evidence for a statement, never for a transfer of funds.
+function statementInfo(it){
+ if(!it||it.source==="manual"||it.total==null)return null
+ if(it.issued_day)return {day:it.issued_day,label:"出账"}
+ const day=it.reading_day||it.read_at
+ return day?{day,label:"抄表"}:null
+}
+function paymentRows(data,m,filter){
+ const rows=filterKeys(filter).map(k=>{
+  const it=data.months[m]?.[k]
+  if(it?.source==="estimate"&&it.total!=null){
+   return `<button data-do="utility:${k}:${m}"><span><span class="spread"><span class="name">${dot(k)}${labels[k]} · 仅有估算</span></span>
+    <small>暂无正式账单，不计入实缴</small></span>${icon("right",15)}</button>`
+  }
+  if(it?.total==null||!["water_bill","grid","towngas","manual","entity"].includes(it.source))return ""
+  const info=statementInfo(it)
+  const state=it.status==="paid"?"已缴":it.status==="due"?"待缴":"缴费状态未知"
+  const when=it.day?(it.status==="due"?"到期日 ":"缴费日 ")+it.day:
+   (info?info.label+"日 "+info.day+" · ":"")+"未提供缴费日"
+  return `<button data-do="utility:${k}:${m}"><span><span class="spread"><span class="name">${dot(k)}${labels[k]} · ${state}</span><b>${yuan(it.total)}</b></span>
+   <small>${esc(when)}</small></span>${icon("right",15)}</button>`
+ }).join("")
+ return rows?`<div class="billRows"><small>本期费用 · 按账期列示</small>${rows}</div>`:""
+}
 function dayView(data,d,filter,paidOnly=false){
  const keys=filterKeys(filter)
  const readings=data.calendar[d]||{}
- const events=[]
+ const events=[],statements=[]
  for(const [m,items] of Object.entries(data.months)){
   for(const k of keys){
    const it=items[k]
    if(it?.day===d)events.push({...it,m,k})
+   if(it&&!it.day){
+    const info=statementInfo(it)
+    if(info?.day===d)statements.push({...it,m,k,label:info.label})
+   }
   }
  }
  const fees={}
@@ -276,7 +304,7 @@ function dayView(data,d,filter,paidOnly=false){
   const amount=paidOnly?centsSum(events.filter(e=>e.k===k&&e.status==="paid").map(e=>e.total)):readings[k]?.total
   if(amount!=null)fees[k]=amount
  }
- return {d,readings,events,fees,total:centsSum(Object.values(fees)),estimate:!paidOnly&&keys.some(k=>readings[k]?.source==="estimate")}
+ return {d,readings,events,statements,fees,total:centsSum(Object.values(fees)),estimate:!paidOnly&&keys.some(k=>readings[k]?.source==="estimate")}
 }
 const datesIn=(m)=>Array.from({length:last(m)},(_,i)=>at(m,i+1))
 // Compare a closed grid statement to its own dated amounts only. A missing
@@ -478,7 +506,9 @@ function calendarParts(data,m,filter,paid,selected){
  const offset=(new Date(m+"-01").getUTCDay()+6)%7
  const weeks=[]
  const items=Array(offset).fill("<div></div>")
- for(const {d,total:t,events,fees,readings} of list){
+ for(const {d,total:t,events,statements,fees,readings} of list){
+   const mark=statements.length===1?statements[0].label:statements.length+"笔账单"
+   const markTitle=statements.map(e=>labels[e.k]+e.label+" "+yuan(e.total)).join("、")
    const today=d===data.today,future=d>data.today
    const qty=showUsage?readings.water?.qty:null
    const value=qty!=null?waterQty(qty):t!=null?fmt(t):future?" ":"—"
@@ -486,14 +516,14 @@ function calendarParts(data,m,filter,paid,selected){
    const measured=reading?.qty
    const feeLabel=t==null?"暂无金额":(reading?.source==="estimate"?"估算 ":"")+yuan(t)
    const label=showUsage?(qty==null?"暂无用量":quantity("water",qty)):feeLabel+(measured!=null?" "+quantity(filter,measured):"")
-   const icons=`<span class="eventDot">${events.some(x=>x.status==="due")?"<i></i>":""}${events.some(x=>x.status==="paid")?'<i class="paid"></i>':""}</span>`
+   const icons=`<span class="eventDot">${statements.length?'<i class="statement"></i>':""}${events.some(x=>x.status==="due")?"<i></i>":""}${events.some(x=>x.status==="paid")?'<i class="paid"></i>':""}</span>`
    const barValue=showUsage?qty:t
    const width=barValue>0&&barPeak>0?14+63*Math.sqrt(barValue/barPeak):0
    // Fractions of a yuan must still fill the full scaled bar.
    const bar=width?Object.entries(showUsage?{water:qty}:fees).filter(([,v])=>v>0).map(([k,v])=>`<i style="flex:${v/barValue};${colors(k)}"></i>`).join(""):""
-   items.push(`<button data-do="day:${d}" aria-label="${d} ${label} ${events.length?events.length+"项缴费事件":""}" ${today?'aria-current="date"':""} ${d===selected?"data-selected":""} class="cell ${today?"today":future?"future":""}">
+   items.push(`<button data-do="day:${d}" aria-label="${d} ${label} ${markTitle}${events.length?events.length+"项缴费事件":""}" ${today?'aria-current="date"':""} ${d===selected?"data-selected":""} class="cell ${today?"today":future?"future":""}">
     <span class="date">${+d.slice(-2)}${icons}</span>
-    <span class="cost ${qty!=null?"meter":t==null?"missing":t===0?"zero":value.length>5?"big":""}">${value}</span>
+    ${paid&&statements.length&&t==null?`<span class="statementMark">${mark}</span>`:`<span class="cost ${qty!=null?"meter":t==null?"missing":t===0?"zero":value.length>5?"big":""}">${value}</span>`}
     ${withReadings?`<span class="dailyUsage">${measured!=null?quantityValue(filter,measured):" "}</span>`:""}
     <span class="mix" style="width:${width}%">${bar}</span>
    </button>`)
@@ -506,7 +536,7 @@ function calendarParts(data,m,filter,paid,selected){
   :"仅统计有日明细的费用"
  const title=showUsage?"用水日历":paid?"缴费日历":kinds.includes(filter)?
    {power:"电费日历",charger:"充电日历",water:"水费日历",gas:"燃气日历"}[filter]:"费用日历"
- const note=paid?(known.length?"仅统计已登记缴费日期的账单":"本月没有已登记的缴费")
+ const note=paid?(known.length?"仅统计有缴费日期的付款":"本月暂无可核实日期的付款")
    :showUsage?"显示实际用水量，水费按营业厅账期记录"
    :waterOnly?"水费按月核对，缴费与到期日期会标在日历中"
    :!known.length?(withReadings?"暂无日费用，下行用量（"+units[filter]+"）":"暂无日费用记录")
@@ -519,9 +549,9 @@ function calendarParts(data,m,filter,paid,selected){
    ${waterOnly?"":`<div class="calInfo" aria-live="polite">
     <div><small>${paid?"已缴金额":"日费小计"}</small><b>${yuan(total)}</b></div><div><small>${paid?"缴费天数":"日均费用"}</small><b>${paid?known.length+" 天":yuan(known.length?total/known.length:null)}</b></div>
     <div><small>单日最高${peak&&peak.total>0?" · "+Number(peak.d.slice(8))+" 日":""}</small><b>${yuan(peak?.total)}</b></div></div>`}
-   ${paid?"":gridBillRows(data,m,filter)}
+   ${paid?paymentRows(data,m,filter):gridBillRows(data,m,filter)}
    <div class="calFoot">${anyEvents?'<div class="legend" style="justify-content:center;margin-bottom:5px"><span><i class="dot" style="--c:var(--green)"></i>已缴</span><span><i class="dot" style="--c:var(--orange)"></i>到期</span></div>':""}
-   <span>${note}</span>
+   <span>${list.some(x=>x.statements.length)?"蓝点标记抄表或出账，不计入实缴。":""}${note}</span>
     <button data-do="help" aria-label="查看日历说明">${icon("info",15)}</button>
    </div>`
  }
@@ -856,7 +886,7 @@ class LivingPanel extends HTMLElement{
    <h3>每日费用</h3><p class="note">选择单项后，上行显示当天费用，下行显示用量。家庭用电和充电桩用 kWh，水和燃气用 m³。彩条长度表示金额，选择「全部」时颜色表示各项占比。只有月账单的费用不分摊到每天，缺少的日金额以「—」表示。</p>
    <h3>水费估算</h3><p class="note">按已取得的日用水量和杭州居民阶梯水价估算，含污水处理费。全年前 216 m³ 每方 2.90 元，超过 216 至 300 m³ 的部分每方 3.85 元，超过 300 m³ 的部分每方 6.70 元。缺报天数不补算，出账后月费用采用杭水账单。</p>
    <h3>电费核对</h3><p class="note">日历按每日用量和电价估算。国网出账后，月费用采用账单金额。日费齐全时，账单差额为国网账单减去日费小计。读数精度或计费方式可能造成差异。日费不全时只显示覆盖天数，不把缺报记成零元。</p>
-   <h3>实际缴费</h3><p class="note">按已登记的缴费日期显示各项付款，账期仍归原月。绿点表示已缴，橙点表示到期。日均只计算有金额的日期，含零元。</p>
+   <h3>实际缴费</h3><p class="note">按已登记的缴费日期显示各项付款，账期仍归原月。绿点表示已缴，橙点表示到期。蓝点表示抄表或出账，不计入实缴。没有日期的账单列在对应账期下方。日均只计算有金额的日期，含零元。</p>
    <h3>价格</h3><p class="note">家庭用电与独立报装的充电桩分别估算。港华燃气使用每日用量和对应单价估算，出账后采用港华账单。杭州燃气按杭州居民阶梯价计算，年度前 276 m³ 每方 3.10 元，之后到 1280 m³ 每方 3.72 元，超出部分每方 4.65 元。历史缺报、特殊户型或优惠会影响结果，以供应商结算为准。</p>
    ${this.data?.read_only?"":`<button class="link" data-do="rate">电价设置 ${icon("right",16)}</button>`}</div>`)
  }
@@ -898,8 +928,10 @@ class LivingPanel extends HTMLElement{
    ["用量截至",k==="gas"?null:usage?.last||it?.last||null],
    ["日费估算单价",usage?.rate],
    ["估算依据",it?.source==="estimate"?electric?(ev?"居民合表":"居民阶梯")+(mode==="tou"?"峰谷价":"非分时价"):k==="gas"?(data.towngas?"港华每日用量与单价":"杭州居民阶梯价"):null:null],
-   ["缴费状态",manual||it?.source==="water_bill"&&it.status!=="unknown"?status(it,data.today):null],
+   ["缴费状态",manual||["grid","water_bill","towngas"].includes(it?.source)&&it.status!=="unknown"?status(it,data.today):null],
    [it?.status==="due"?"到期日":"缴费日",it?.day],
+   ["抄表日",it?.source!=="manual"?it?.reading_day:null],
+   ["出账日",it?.source!=="manual"?it?.issued_day:null],
    ["上月费用",prev!=null?yuan(prev):null],
    ["年度充电量",ev&&annual!=null?quantity(k,annual):null],
    ["低谷占比",ev&&it?.valley!=null&&it?.peak!=null&&it.valley+it.peak>0?(it.valley*100/(it.valley+it.peak)).toFixed(1)+"%":null],
@@ -949,7 +981,7 @@ class LivingPanel extends HTMLElement{
  }
  daySheet(d,filter,mode){
   const data=this.data,m=d.slice(0,7),paid=mode==="paid",keys=filterKeys(filter)
-  const {events,readings,total,fees,estimate}=dayView(data,d,filter,paid)
+  const {events,statements,readings,total,fees,estimate}=dayView(data,d,filter,paid)
   const dateside=dir=>"day:"+stepDay(d,dir)+":"+filter+":"+mode
   const count=Object.keys(fees).length
   const detail=k=>{
@@ -963,6 +995,7 @@ class LivingPanel extends HTMLElement{
     ].filter(Boolean).join(" · "):""
     return `<button class="eventRow" data-do="utility:${k}:${m}">${badge(k)}<span class="rowBody"><span><b>${labels[k]}</b><small>${extra||(d>data.today?"尚未发生":k==="water"?"暂无逐日用水量":"无逐日用量")}</small></span><span class="num"><b>${yuan(val?.total)}</b><small>${val?source[val.source]:"暂无记录"}</small></span>${icon("right",16)}</span></button>`
   }
+  const statementList=statements.length?`<h3 class="groupTitle">账单记录 · 不计入实缴</h3><div class="group">${statements.map(e=>`<button class="entry" data-do="utility:${e.k}:${e.m}"><span>${labels[e.k]}${e.label}<small>${e.m} · ${status(e,data.today)} · 未提供缴费日</small></span><b>${yuan(e.total)}</b>${icon("right",16)}</button>`).join("")}</div>`:""
   const eventList=`<h3 class="groupTitle">缴费与到期</h3><div class="group">${events.map(e=>`<button class="entry" data-do="${data.read_only?"utility":"edit"}:${e.k}:${e.m}"><span>${e.m} · ${labels[e.k]}<small>${e.status==="paid"?"已缴费":"到期日"}</small></span><b>${yuan(e.total)}</b>${icon("right",16)}</button>`).join("")||'<div class="noData">当天没有缴费或到期记录</div>'}</div>`
   if(d!==this.day&&this.filter===filter&&this.month===m){
    this.day=d
@@ -971,7 +1004,8 @@ class LivingPanel extends HTMLElement{
   }
   this.open(filter==="all"?"当日明细":labels[filter]+" · 当日明细",`<div class="sheetNav">${btn(dateside(-1),"left","前一天")}<b>${d.slice(0,4)}年${dateLabel(d)} 周${"日一二三四五六"[new Date(d).getUTCDay()]}</b>${btn(dateside(1),"right","后一天")}</div>
    <div class="headAmount"><small>${paid?"实际缴费":"当日费用"}</small>${bigAmount(total)}
-   <small>${count?count+" 项已统计"+(estimate?" · 含估算":""):paid?"没有已缴记录":d>data.today?"未来日期":"暂无当日费用"}</small></div>
+   <small>${count?count+" 项已统计"+(estimate?" · 含估算":""):paid?"没有可核实日期的付款":d>data.today?"未来日期":"暂无当日费用"}</small></div>
+   ${statementList}
    ${paid?eventList:""}
    <h3 class="groupTitle">每日用量与费用</h3><div class="group">${keys.map(detail).join("")}</div>
    ${!paid?eventList:""}
@@ -1027,10 +1061,12 @@ class LivingPanel extends HTMLElement{
   this.waterHistoryMessage=""
   this.refreshSheet(["water"])
   try{
-   const {added,months,missing,partial,provider,records,first,latest}=await this.h.callWS({type:"hz_living/water_history"})
+   const {added,months,missing,partial,provider,records,first,latest,updated,payments,readings,date_columns}=await this.h.callWS({type:"hz_living/water_history"})
    const count=`查询 ${months} 个月，新增 ${added} 天`
    this.waterHistoryMessage=provider==="yuhang"?
-    `返回 ${records} 条，有效 ${months} 个月${first?"（"+first+" 至 "+latest+"）":""}，新增 ${added} 个月。`:
+    `返回 ${records} 条，有效 ${months} 个月${first?"（"+first+" 至 "+latest+"）":""}，新增 ${added} 个月。`+
+    (updated!=null?`补齐 ${updated} 期日期。缴费日 ${payments} 期，抄表日 ${readings} 期。`:"")+
+    (date_columns?.length?"日期字段："+date_columns.join("、"):""):
     `${partial?"部分完成。":""}${count}，${missing?"仍缺 "+missing+" 天":partial?"请稍后重试":"今年用量已齐全"}。`
    await this.load(undefined,false,["water"])
   }catch{
@@ -1156,4 +1192,4 @@ class LivingPanel extends HTMLElement{
   a.download="生活缴费-"+this.data.today+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
  }
 }
-if(!customElements.get("hz-living-panel-v230b8"))customElements.define("hz-living-panel-v230b8",LivingPanel)
+if(!customElements.get("hz-living-panel-v230b9"))customElements.define("hz-living-panel-v230b9",LivingPanel)

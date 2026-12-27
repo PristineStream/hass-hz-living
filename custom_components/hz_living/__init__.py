@@ -570,10 +570,10 @@ async def register_panel(hass, shared):
     await panel_custom.async_register_panel(
         hass,
         frontend_url_path=PATH,
-        webcomponent_name="hz-living-panel-v230b8",
+        webcomponent_name="hz-living-panel-v230b9",
         sidebar_title="生活缴费",
         sidebar_icon="mdi:receipt-text-outline",
-        module_url=URL + "?v=2.3.0b8",
+        module_url=URL + "?v=2.3.0b9",
         require_admin=not shared,
     )
 
