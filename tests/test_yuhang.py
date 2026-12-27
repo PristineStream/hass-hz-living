@@ -6,7 +6,13 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "custom_components" / "hz_living"))
-from water import yuhang_snapshot
+import types
+pkg = types.ModuleType("test_yh_provider")
+pkg.__path__ = [sys.path[0]]
+sys.modules[pkg.__name__] = pkg
+from test_yh_provider.yuhang import yuhang_snapshot
+from test_yh_provider.water import water_months
+from test_yh_provider.ledger import overview
 
 
 class YuhangTests(unittest.TestCase):
@@ -44,41 +50,17 @@ class YuhangTests(unittest.TestCase):
         self.assertEqual(self.sync()["water_state"], "failed")
         self.assertEqual(self.data["yuhang"]["001234"]["2026-11"]["total"], 0)
 
-    def test_history_preserves_current_and_skips_invalid_records(self):
-        from water import import_yuhang_history
+    def test_history_uses_standard_months_without_phantom_payment_or_day(self):
         self.sync()
-        def row(month, amount="5.70元", **extra):
-            return dict(zdyf=month, hjje=amount, ysl="2吨", xzbz="交清", **extra)
-        items = [row("2026-10"), row("2026-09", address="private"), row("2026-09"),
-                 row("2026-08", "0元"), row("2026-07"), row("2026-07", "3.40元"),
-                 row("2026-06", hh="991234"), row("2026-05", "-1"), row("2027-01")]
-        def run():
-            return import_yuhang_history(self.data, "001234", items, date(2026, 11, 28))
-        self.assertEqual(run(), dict(provider="yuhang", records=9, months=3, added=2,
-                                     updated=0, date_columns=[], readings=0, payments=0, first="2026-08", latest="2026-10"))
-        self.assertEqual(run()["added"], 0)
-        bills = self.data["yuhang"]["001234"]
-        self.assertEqual(bills["2026-10"]["total"], 14.25)
-        self.assertEqual(bills["2026-09"], dict(total=5.7, qty=2, status="paid", day=None))
-        self.assertNotIn("private", repr(bills))
-        self.data["accounts"]["water"] = "991234"
-        with self.assertRaises(ValueError):
-            run()
-
-    def test_enrich_existing_without_treating_posting_as_payment(self):
-        from water import import_yuhang_history
+        self.values["bill_history"] = [
+            dict(self.values, bill_period="2026-08", reading_date=date(2026, 8, 2)),
+            dict(self.values, bill_period="2026-06", bill_amount=0, bill_usage=0),
+            dict(self.values, bill_period="2026-07", bill_amount=None),
+        ]
         self.sync()
-        row = dict(zdyf="2026-10", hjje="14.25元", ysl="5吨", xzbz="交清",
-                   bccb="2026-10-02", xzrq="2026-10-06")
-        def run(**extra):
-            return import_yuhang_history(self.data, "001234", [dict(row, **extra)], date(2026, 11, 28))
-        self.assertEqual(run()["updated"], 1)
-        self.assertEqual(run()["updated"], 0)
-        self.assertEqual(run(payDate="2026-12-01")["payments"], 0)
-        self.assertEqual(run(jfrq="2026-10-20", jfsj="2026-10-18")["payments"], 0)
-        self.assertEqual(run(hjje="15", jfrq="2026-11-02")["updated"], 0)
-        self.assertEqual(run(jfrq="2026-11-02")["updated"], 1)
-        self.sync()
-        old = self.data["yuhang"]["001234"]["2026-10"]
-        self.assertEqual(old["day"], "2026-11-02")
-        self.assertEqual(old["reading_day"], "2026-10-02")
+        store = dict(self.data, water_cache=self.data["yuhang"], auto={}, manual={}, bindings={})
+        water = water_months(store)
+        self.assertEqual(sorted(water), ["2026-06", "2026-08", "2026-10"])
+        self.assertIsNone(water["2026-08"]["day"])
+        self.assertEqual(water["2026-08"]["source"], "water_bill")
+        self.assertFalse(overview(store, [], date(2026, 11, 28), water=water)["calendar"])

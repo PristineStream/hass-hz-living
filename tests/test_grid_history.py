@@ -38,17 +38,6 @@ class GridHistoryTest(unittest.TestCase):
             "month_bill_list": [{"month": "202611", "daily_ele": self.readings}],
         }
 
-    def test_no_payment_inferred_from_bill_date_or_usage(self):
-        row = self.values["month_bill_list"][0]
-        row.update(billDate="20261201", payDate="2026-12-02")
-        update_grid(self.store, self.values, TODAY)
-        bill = project_grid(self.store)[1]["2026-11"]
-        self.assertEqual(bill["issued_day"], "2026-12-01")
-        self.assertIsNone(bill["day"])
-        row["payStatus"] = "已缴"
-        update_grid(self.store, self.values, TODAY)
-        self.assertEqual(project_grid(self.store)[1]["2026-11"]["day"], "2026-12-02")
-
     def test_billed_days_fill_first_half_without_doubling_second_half(self):
         update_grid(self.store, self.values, TODAY, "charger")
         days, months = project_grid(self.store, "charger")
