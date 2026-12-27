@@ -653,3 +653,15 @@ test("water history suppresses duplicate actions, reports gaps and resets after 
   await panel.clickAction("water-history")
   assert.match(box.innerHTML,/已齐全/)
 })
+
+test("TownGas detail uses provider bills and keeps daily estimates separate",()=>{
+  const panel=Object.create(LivingPanel.prototype)
+  panel.data={today:"2026-04-02",towngas:true,gas:{},manual:{},accounts:{gas:"港华燃气"},
+    calendar:{},months:{"2026-04":{gas:{total:6.5,qty:1.8,source:"towngas",status:"paid"}}}}
+  let html
+  panel.open=(_,body)=>{html=body}
+  panel.utility("gas","2026-04","summary")
+  assert.match(html,/港华燃气 · 已缴/)
+  assert.match(html,/港华账单/)
+  assert.doesNotMatch(html,/杭州居民阶梯价/)
+})
