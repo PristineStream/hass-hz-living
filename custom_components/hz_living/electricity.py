@@ -121,25 +121,15 @@ def _records(value):
     return value if isinstance(value, list) else ()
 
 
-def _cache_days(days, rows, today, *, graph=False, period=None):
+def _cache_days(days, rows, today):
     """A date is unique per meter. Never copy raw records into the ledger."""
-    if not isinstance(rows, list):
-        return
-    for row in rows:
+    for row in _records(rows):
         if not isinstance(row, dict):
             continue
         d = _valid_date(row.get("day"))
-        if not d or d > today or (period and d.isoformat()[:7] != period):
+        if not d or d > today:
             continue
-        fields = (
-            _fields(row)
-            if graph
-            else {
-                "qty": number(row.get("dayElePq")),
-                "peak": number(row.get("thisPPq")),
-                "valley": number(row.get("thisVPq")),
-            }
-        )
+        fields = _fields(row)
         if fields["qty"] is None:
             continue
         key = d.isoformat()
@@ -155,8 +145,7 @@ def update_grid(store, values, today, kind="power"):
     """Cache only numeric fields. No account number, addresses or raw provider JSON."""
     history = store.setdefault(GRID_KEYS[kind], {"days": {}, "months": {}, "bases": {}})
     current = today.isoformat()[:7]
-    _cache_days(history["days"], values.get("daily_bill_list"), today)
-    _cache_days(history["days"], values.get("recent_30_daily_ele_list"), today, graph=True)
+    _cache_days(history["days"], values.get("recent_30_daily_ele_list"), today)
     for row in _records(values.get("recent_12_monthly_ele_list")):
         if not isinstance(row, dict):
             continue
@@ -176,18 +165,6 @@ def update_grid(store, values, today, kind="power"):
         item["source"] = "grid" if item.get("total") is not None else "meter"
         history["months"][month] = item
         item.pop("last", None)
-
-    # Closed statements can carry full-month readings outside the graph
-    # window. Prefer those readings on overlap, preserving missing days.
-    for bill in _records(values.get("month_bill_list")):
-        if not isinstance(bill, dict):
-            continue
-        first = _valid_date(str(bill.get("month")) + "01")
-        if not first:
-            continue
-        period = first.isoformat()[:7]
-        if period < current:
-            _cache_days(history["days"], bill.get("daily_ele"), today, period=period)
 
     # The latest daily sample can still belong to last month on the 1st.
     latest = str(values.get("daily_lasted_date") or "")[:10]

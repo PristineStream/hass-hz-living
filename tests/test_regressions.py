@@ -33,7 +33,7 @@ class BillingRegressionTest(unittest.TestCase):
     def test_malformed_optional_lists_do_not_break_ledger(self):
         update_grid(
             self.store,
-            dict(self.live, recent_12_monthly_ele_list=1, month_bill_list=True),
+            dict(self.live, recent_12_monthly_ele_list=1, recent_30_daily_ele_list=True),
             self.today,
         )
         self.assertEqual(project_grid(self.store)[1]["2026-05"]["total"], 0.57)
@@ -83,12 +83,9 @@ class BillingRegressionTest(unittest.TestCase):
         self.assertEqual(days["2026-05-01"]["total"], 4.84)
 
     def test_closed_days_survive_disabled_graph_sensor(self):
-        readings = {
-            "month_bill_list": [
-                {"month": "202604", "daily_ele": [{"day": "20260401", "dayElePq": 2, "thisVPq": 1}]}
-            ]
-        }
+        readings = {"recent_30_daily_ele_list": [{"day": "20260401", "ele": 2, "v_ele": 1}]}
         update_grid(self.store, readings, self.today)
+        update_grid(self.store, {}, self.today)
         days, months = project_grid(self.store)
         self.assertEqual(days["2026-04-01"]["total"], 0.86)
         self.assertNotIn("2026-04", months)

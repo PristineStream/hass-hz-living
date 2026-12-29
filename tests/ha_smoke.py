@@ -1,7 +1,6 @@
 """Exercise a cold install and reload in a disposable Home Assistant container."""
 
 import asyncio
-import logging
 import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -14,11 +13,28 @@ from homeassistant.config_entries import SOURCE_USER, ConfigEntryState
 from homeassistant.core import HomeAssistant, SupportsResponse
 from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 
 async def check_providers(hass, ledger):
     from custom_components.hz_living import accounts
+
+    # This facade provides only public HA state access, with no integration memory.
+    public = SimpleNamespace(states=hass.states)
+    graph = [{"day": "20250201", "ele": 3, "v_ele": 1}]
+    hass.states.async_set("sensor.days", "graph", {"graph": graph, "address": "ignored"})
+    hass.states.async_set("sensor.amount", "1.23")
+    hass.states.async_set("sensor.offline", "unavailable", {"graph": graph})
+    fields = {
+        "recent_30_daily_ele_list": "sensor.days",
+        "recent_12_monthly_ele_list": "sensor.offline",
+        "esti_amt": "sensor.amount",
+    }
+    assert accounts.grid_values(public, fields) == {
+        "recent_30_daily_ele_list": graph, "esti_amt": "1.23",
+    }
+    hass.states.async_set("sensor.days", "graph", {"graph": {"malformed": True}})
+    assert accounts.grid_values(public, fields) == {"esti_amt": "1.23"}
+    assert accounts._grid_target({"month_ele_num": "sensor.amount"}) == "sensor.amount"
 
     # A new grid integration must not implicitly duplicate an existing charger sensor.
     single = {"one": {"month_ele_num": "sensor.meter"}}
@@ -66,7 +82,6 @@ async def check_gas_push(hass, ledger):
         browser_received="2025-02-04T00:30:00+08:00",
         browser_latest=rows[0]["date"],
         direct_online=False,
-        async_refresh=AsyncMock(),
         last_update_success=False,
     )
 
@@ -74,7 +89,6 @@ async def check_gas_push(hass, ledger):
         assert call.data["config_entry_id"] == "example"
         return {"history_synced": True, **vars(gas), "records": rows}
 
-    hass.data[domain] = {"example": gas}
     hass.services.async_register(domain, "get_history", history, supports_response=SupportsResponse.ONLY)
     with patch.object(accounts, "gas_entries", return_value={"example": "示例"}):
         first = await ledger.update()
@@ -127,7 +141,6 @@ async def check_gas_push(hass, ledger):
         assert ledger.snapshot["calendar"]["2025-02-02"]["gas"]["total"] == 12.37
         result = await ledger.manual_refresh()
         assert result["refresh"]["sources"]["gas"]["status"] == "browser"
-        gas.async_refresh.assert_not_awaited()
         gas.browser_received = None
         offline = await ledger.update()
         assert any("直连" in note for note in offline["warnings"])
@@ -135,9 +148,8 @@ async def check_gas_push(hass, ledger):
         hass.services.async_remove(domain, "get_history")
         ledger.next_manual = 0
         cached = await ledger.manual_refresh()
-        assert cached["refresh"]["sources"]["gas"]["status"] == "cached"
+        assert cached["refresh"]["sources"]["gas"]["status"] == "unavailable"
         assert cached["warnings"] and cached["gas"]["2025-02"]["total"] == 17.02
-    hass.data.pop(domain)
     print("Gas push, zero usage, selected account, browser refresh and retained cache OK")
 
 
@@ -159,45 +171,57 @@ async def check_refresh(hass, ledger):
     start = asyncio.Event()
     release = asyncio.Event()
 
-    async def fetch(*, force_refresh):
-        assert force_refresh
+    requests = []
+    fail = {"sensor.selected_gas"}
+    service_call = type(hass.services).async_call
+
+    async def request(services, domain, service, data=None, **kwargs):
+        if (domain, service) != ("homeassistant", "update_entity"):
+            return await service_call(services, domain, service, data, **kwargs)
+        assert kwargs["blocking"] is True
+        targets = set(data["entity_id"])
+        requests.append(targets)
+        if targets & fail:
+            raise RuntimeError("private")
+        if targets == {"sensor.selected_gas"}:
+            return
+        assert targets == {"sensor.home_graph"}
         start.set()
         await release.wait()
         for key in fields:
             hass.states.async_set(
-                f"sensor.{key}_graph",
-                "graph",
+                f"sensor.{key}_graph", "graph",
                 {"graph": [{"day": "20250202", "ele": 2, "v_ele": 1}]},
             )
 
-    coordinator = DataUpdateCoordinator(
-        hass, logging.getLogger("test"), name="test-grid", config_entry=None
-    )
-    coordinator.data = {k: {} for k in fields}
-    publish = Mock(wraps=coordinator.async_set_updated_data)
-    coordinator.async_set_updated_data = publish
-    grid = SimpleNamespace(
-        coordinator=coordinator,
-        fetch_ok=1,
-        web_channel=True,
-        refresh_data=AsyncMock(side_effect=fetch),
-        get_door_account=lambda: coordinator.data,
-    )
     gas = SimpleNamespace(
-        last_update_success=False, async_refresh=AsyncMock(side_effect=RuntimeError("private"))
+        disabled_by=None, platform="hangzhou_ranqi",
+        unique_id="test_daily_usage", entity_id="sensor.selected_gas",
     )
-    hass.data["state_grid"] = grid
-    hass.data["hangzhou_ranqi"] = {"example": gas}
+    entities = [SimpleNamespace(**{**vars(gas), "disabled_by": "user", "entity_id": "sensor.off"}), gas]
+    registry = accounts.er.async_get(hass)
+    # Both meters are on the same account. A single sensor is enough to
+    # request the refresh. No provider objects are installed in hass.data.
+    entry = SimpleNamespace(config_entry_id="account")
+    original_get = type(registry).async_get
+
+    def lookup(reg, entity_id):
+        if entity_id in ("sensor.home_graph", "sensor.ev_graph"):
+            return entry
+        return original_get(reg, entity_id)
+
     with (
         patch.object(accounts, "grid_meters", return_value=fields),
         patch.object(accounts, "gas_entries", return_value={"example": "示例"}),
+        patch.object(accounts.er, "async_entries_for_config_entry", return_value=entities),
+        patch.object(type(registry), "async_get", lookup),
+        patch.object(type(hass.services), "async_call", request),
     ):
         await ledger.update(
             account=("meters", {"power": "home", "charger": "ev"}, ledger.data["rev"])
         )
         await ledger.update()
-        grid.refresh_data.assert_not_called()
-        gas.async_refresh.assert_not_called()
+        assert not requests
         job = asyncio.create_task(ledger.manual_refresh())
         await asyncio.wait_for(start.wait(), 2)
         await asyncio.wait_for(ledger.update(), 2)
@@ -212,7 +236,7 @@ async def check_refresh(hass, ledger):
         sources = result["refresh"]["sources"]
         assert sources["power"]["last"] == sources["charger"]["last"] == "2025-02-02"
         assert sources["gas"]["status"] == "failed" and "private" not in str(result)
-        assert sources["power"]["status"] == "checked"
+        assert sources["power"]["status"] == "entity"
         assert sources["power"]["advanced"] and sources["charger"]["advanced"]
         assert result["calendar"]["2025-02-02"]["power"]["qty"] == 2
         try:
@@ -221,43 +245,44 @@ async def check_refresh(hass, ledger):
             assert "秒" in str(err)
         else:
             raise AssertionError("Repeated refresh inside cooldown")
-        grid.refresh_data.assert_awaited_once()
-        gas.async_refresh.assert_awaited_once()
-        publish.assert_called_once()
+        assert len(requests) == 2 and {"sensor.selected_gas"} in requests
         ledger.next_manual = 0
-        gas.last_update_success = True
-        gas.async_refresh = AsyncMock()
-        grid.web_channel = False
+        fail.clear()
+        requests.clear()
         ledger.data["accounts"]["water"] = "example"
         result = await ledger.manual_refresh()
         sources = result["refresh"]["sources"]
         assert sources["water"]["status"] == "registered"
-        assert sources["gas"]["status"] == "checked"
-        assert sources["power"]["status"] == "cached"
+        assert sources["gas"]["status"] == sources["power"]["status"] == "entity"
         assert not sources["power"]["advanced"]
-        grid.refresh_data.assert_awaited_once()
+        assert len(requests) == 2 and {"sensor.home_graph"} in requests
 
         # A stalled provider must not hide another provider's update or discard a day.
         ledger.next_manual = 0
-        grid.web_channel = True
         release.clear()
         with patch.object(accounts, "REFRESH_TIMEOUT", 0.05):
             result = await ledger.manual_refresh()
         sources = result["refresh"]["sources"]
         assert sources["charger"]["status"] == "timeout"
-        assert sources["gas"]["status"] == "checked"
+        assert sources["gas"]["status"] == "entity"
         assert result["calendar"]["2025-02-02"]["power"]["qty"] == 2
         assert not ledger.manual_lock.locked()
 
         ledger.next_manual = 0
         release.set()
-        grid.fetch_ok = 0
+        fail.add("sensor.home_graph")
         result = await ledger.manual_refresh()
         assert result["refresh"]["sources"]["power"]["status"] == "failed"
-        publish.assert_called_once()
-    hass.data.pop("state_grid")
-    hass.data.pop("hangzhou_ranqi")
-    print("Single provider query, concurrent reads, partial failure and cooldown OK")
+        assert result["calendar"]["2025-02-02"]["power"]["qty"] == 2
+
+        # A removed entry must not redirect a refresh to a different account.
+        entities.clear()
+        requests.clear()
+        ledger.next_manual = 0
+        result = await ledger.manual_refresh()
+        assert result["refresh"]["sources"]["gas"]["status"] == "unavailable"
+        assert requests == [{"sensor.home_graph"}]
+    print("Public entity refresh, concurrent reads, partial failure and cooldown OK")
 
 
 async def check_meter_cache(hass, ledger):

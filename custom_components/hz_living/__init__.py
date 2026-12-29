@@ -198,7 +198,10 @@ class Ledger:
             _, gas_id, meters, selected = describe(self.hass, data)
             before = self.last_readings()
             status, water_queried = await asyncio.gather(
-                refresh_sources(self.hass, data, gas_id, meters, selected),
+                refresh_sources(
+                    self.hass, data, gas_id, meters, selected,
+                    gas_browser=self.snapshot.get("gas_browser", False),
+                ),
                 self.water.refresh(),
             )
             if water_queried or any(s not in ("manual", "registered", "local") for s in status.values()):
@@ -293,14 +296,12 @@ class Ledger:
                         data.pop(GRID_KEYS[kind], None)
                         data[METER_KEYS[kind]] = meter
                     clear_snapshots(data, kind)
-                    values = grid_values(self.hass, meters[meter], meter)
+                    values = grid_values(self.hass, meters[meter])
                     update_grid(data, values, today, kind)
                     data[GRID_KEYS[kind]]["entity_ids"] = sorted(
                         meter_entity_ids(data, meters, kind, meter)
                     )
-                    if not values.get("recent_30_daily_ele_list") and not values.get(
-                        "daily_bill_list"
-                    ):
+                    if not values.get("recent_30_daily_ele_list"):
                         warnings.append(name + "日用量暂未同步，显示已有记录")
                 elif saved and saved == meter:
                     warnings.append(name + "电表暂不可用，显示上次快照")
@@ -517,7 +518,7 @@ async def register_panel(hass, shared):
         webcomponent_name="hz-living-panel-v230b6",
         sidebar_title="生活缴费",
         sidebar_icon="mdi:receipt-text-outline",
-        module_url=URL + "?v=2.3.0b6",
+        module_url=URL + "?v=2.3.0",
         require_admin=not shared,
     )
 

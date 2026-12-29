@@ -15,88 +15,74 @@ _LOGGER = logging.getLogger(__name__)
 REFRESH_TIMEOUT = 60
 
 
-async def _refresh_grid(hass):
-    """Refresh both meters in one state_grid transaction."""
-    client = hass.data.get(POWER)
-    coordinator = getattr(client, "coordinator", None)
-    if coordinator is None:
-        return "unavailable"
-    # state_grid 0.9.16's ordinary coordinator tick can use a 12-hour
-    # cache. Serialize the explicit refresh with that tick and push updates.
-    lock = getattr(getattr(coordinator, "_debounced_refresh", None), "async_lock", None)
-    if not (
-        getattr(client, "web_channel", False)
-        and callable(lock)
-        and callable(getattr(client, "refresh_data", None))
-        and callable(getattr(client, "get_door_account", None))
-        and callable(getattr(coordinator, "async_set_updated_data", None))
-    ):
-        return "cached"
-    async with lock():
-        if hass.data.get(POWER) is not client or client.coordinator is not coordinator:
-            return "unavailable"
-        result = await client.refresh_data(force_refresh=True)
-        if result == 0 or not getattr(client, "fetch_ok", 0):
-            return "failed"
-        coordinator.async_set_updated_data(client.get_door_account())
-        return "checked"
+def _grid_target(fields):
+    """Prefer a graph sensor, falling back to another enabled meter sensor."""
+    return fields.get("recent_30_daily_ele_list") or next(iter(fields.values()), None)
 
 
-async def _refresh_gas(hass, entry_id):
-    """Use the selected account's regular query, without forcing a full backfill."""
-    coordinator = hass.data.get(GAS, {}).get(entry_id)
-    # The independent browser pushes its own readings. Querying the offline
-    # direct endpoint cannot make the browser sync, and may prompt for login.
-    if (
-        getattr(coordinator, "browser_received", None)
-        and getattr(coordinator, "browser_latest", None)
-        and not getattr(coordinator, "direct_online", False)
-    ):
-        return "cached"  # Upgraded to "browser" only after reading valid history.
-    if not callable(getattr(coordinator, "async_refresh", None)):
-        return "unavailable"
-    await coordinator.async_refresh()
-    return "checked" if coordinator.last_update_success else "failed"
+def _gas_sensors(hass, entry_id):
+    """Only expose enabled sensors on the selected gas entry."""
+    registry = er.async_get(hass)
+    return [
+        entity
+        for entity in er.async_entries_for_config_entry(registry, entry_id)
+        if not entity.disabled_by
+        and entity.platform == GAS
+        and entity.entity_id.startswith("sensor.")
+    ]
 
 
 async def _refresh_sensors(hass, entities):
-    await hass.services.async_call(
-        "homeassistant", "update_entity", {"entity_id": sorted(entities)}, blocking=True
-    )
-    return "entity"
-
-
-async def _query(provider, *args):
+    """Ask HA to refresh entities. Their integrations control polling and caching."""
     try:
         async with asyncio.timeout(REFRESH_TIMEOUT):
-            return await provider(*args)
+            await hass.services.async_call(
+                "homeassistant", "update_entity", {"entity_id": sorted(entities)}, blocking=True
+            )
     except TimeoutError:
         return "timeout"
     except Exception as err:  # noqa: BLE001 - provider errors can contain account data
-        _LOGGER.debug("Refresh failed for %s (%s)", provider.__name__, type(err).__name__)
+        _LOGGER.debug("Entity refresh failed (%s)", type(err).__name__)
         return "failed"
+    return "entity"
 
 
-async def refresh_sources(hass, data, gas_id, meters, selected):
-    """Only query sources selected on the server, never client-supplied identifiers."""
+async def refresh_sources(hass, data, gas_id, meters, selected, *, gas_browser=False):
+    """Use one public sensor per selected provider entry and never force a network poll."""
     status = {kind: "manual" for kind in (*GRID_KEYS, "gas", "water")}
     if data.get("accounts", {}).get("water"):
         status["water"] = "registered"
     jobs = {}
-    grid = []
+    registry = er.async_get(hass)
+    targets = {}
     for kind, meter in selected.items():
-        if meter and meter in meters:
-            grid.append(kind)
-        elif meter:
+        if not meter:
+            continue
+        sensor = _grid_target(meters.get(meter, {}))
+        if not sensor:
             status[kind] = "unavailable"
-    if grid:
-        jobs[tuple(grid)] = _query(_refresh_grid, hass)
+            continue
+        # Meters on the same account share one update request.
+        entry = registry.async_get(sensor)
+        key = (entry.config_entry_id if entry else None) or sensor
+        _, kinds = targets.setdefault(key, (sensor, []))
+        kinds.append(kind)
+    for sensor, kinds in targets.values():
+        jobs[tuple(kinds)] = _refresh_sensors(hass, {sensor})
     if gas_id:
-        jobs[("gas",)] = _query(_refresh_gas, hass, gas_id)
+        # The optional history action can report browser-only delivery.
+        # Re-read that history locally instead of initiating a direct query.
+        if gas_browser:
+            status["gas"] = "cached"
+        elif sensors := _gas_sensors(hass, gas_id):
+            target = next((e for e in sensors if e.unique_id.endswith("_daily_usage")), sensors[0])
+            jobs[("gas",)] = _refresh_sensors(hass, {target.entity_id})
+        else:
+            status["gas"] = "unavailable"
     for kind, fields in data["bindings"].items():
         sensors = {key for key in fields.values() if key.startswith("sensor.")}
         if sensors:
-            jobs[(kind,)] = _query(_refresh_sensors, hass, sensors)
+            jobs[(kind,)] = _refresh_sensors(hass, sensors)
         else:
             status[kind] = "local"
     results = await asyncio.gather(*jobs.values())
@@ -112,22 +98,13 @@ def masked(value):
 
 
 def gas_entries(hass):
-    return {
-        e.entry_id: masked(e.data.get("user_number"))
-        for e in hass.config_entries.async_entries(GAS)
-        if e.data.get("user_number")
-    }
+    return {e.entry_id: masked(e.unique_id) for e in hass.config_entries.async_entries(GAS)}
 
 
 def daily_gas(hass, entry_id):
     """Read the daily sensor provided by the unmodified Hangzhou Ranqi integration."""
-    registry = er.async_get(hass)
-    for entity in er.async_entries_for_config_entry(registry, entry_id):
-        if (
-            entity.disabled_by
-            or entity.platform != GAS
-            or not entity.unique_id.endswith("_daily_usage")
-        ):
+    for entity in _gas_sensors(hass, entry_id):
+        if not entity.unique_id.endswith("_daily_usage"):
             continue
         state = hass.states.get(entity.entity_id)
         if state and state.state not in ("unavailable", "unknown"):
@@ -198,22 +175,19 @@ GRID_FIELDS = {
 }
 
 
-def grid_values(hass, fields, meter):
+def grid_values(hass, fields):
+    """Read only published sensor states and graph attributes."""
     values = {}
     for key, entity_id in fields.items():
         state = hass.states.get(entity_id)
-        if state and state.state not in ("unknown", "unavailable"):
-            values[key] = state.attributes.get("graph") if key.endswith("_list") else state.state
-    # state_grid v0.9.16 exposes only the last 30 days in the graph. Its
-    # in-memory coordinator also keeps the readings behind each monthly bill.
-    # Other versions may only expose the sensors, which remain sufficient.
-    coordinator = getattr(hass.data.get(POWER), "coordinator", None)
-    data = getattr(coordinator, "data", None)
-    selected = data.get(meter) if isinstance(data, dict) else None
-    if isinstance(selected, dict):
-        for key in ("daily_bill_list", "month_bill_list"):
-            if isinstance(selected.get(key), list):
-                values[key] = selected[key]
+        if not state or state.state in ("unknown", "unavailable"):
+            continue
+        if key.endswith("_list"):
+            graph = state.attributes.get("graph")
+            if isinstance(graph, list):
+                values[key] = graph
+        else:
+            values[key] = state.state
     return values
 
 
@@ -222,7 +196,11 @@ def grid_meters(hass):
     registry = er.async_get(hass)
     for entry in hass.config_entries.async_entries(POWER):
         for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
-            if entity.disabled_by or entity.platform != POWER:
+            if (
+                entity.disabled_by
+                or entity.platform != POWER
+                or not entity.entity_id.startswith("sensor.")
+            ):
                 continue
             prefix = entry.entry_id + "-"
             if not entity.unique_id.startswith(prefix):
